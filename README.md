@@ -27,6 +27,17 @@ npm run dev
 npm run build && npm start
 ```
 
+### GitHub Pages (без сервера)
+
+Статическая версия собирается командой `npm run build:static` и публикуется workflow
+`.github/workflows/pages.yml` на `https://<пользователь>.github.io/<репозиторий>/`. Один раз нужно включить
+Pages: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+
+В этой версии браузер сам обращается к api.changes.tg, Portals, картинкам Fragment и курсу TON, а workflow каждые
+полчаса пересчитывает число выпущенных подарков, «только что улучшенные» и лоты Fragment (`scripts/snapshot.ts`,
+файлы `data/*.json`). Без сервера нет владельцев подарков (их показывает Telegram), поиск по модели, фону и узору идёт
+среди подарков на Portals, а фильтры «Копии», «Уникальные», «Блокчейн» и «Тип владельца» отключены.
+
 ### Переменные окружения
 
 | Переменная | По умолчанию | Что делает |
@@ -37,6 +48,8 @@ npm run build && npm start
 | `CRAWL_RPS` | `2` | Скорость фонового обхода метаданных Fragment, запросов в секунду |
 | `ISSUED_CYCLE_MS` | `60000` | Как часто перепроверять число выпущенных NFT в коллекциях |
 | `TME_INTERVAL_MS` | `6500` | Пауза между запросами к t.me (страница подарка с владельцем) |
+| `BASE_PATH` | `/nzSwap/` | Путь сайта для `build:static` (GitHub Pages проекта: `/<репозиторий>/`) |
+| `OUT_DIR`, `PREV_URL` | `dist/data`, сайт на Pages | Куда `npm run snapshot` пишет данные и откуда берёт прошлый снимок |
 
 ## Как устроено
 

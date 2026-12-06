@@ -1,7 +1,11 @@
 // Client for our server (/api) and the public catalog at api.changes.tg.
 // Thanks to @GiftChanges for this API (api.changes.tg).
+// In the static build (GitHub Pages) the same calls run in the browser: src/static.
 
 import type { MetaResponse, NftItem, SearchQuery, SearchResponse } from '../shared/types.ts';
+import { STATIC } from './env.ts';
+
+const local = () => import('./static/search.ts');
 
 export const CHANGES = 'https://api.changes.tg';
 
@@ -11,7 +15,8 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return (await res.json()) as T;
 }
 
-export function fetchMeta(signal?: AbortSignal) {
+export function fetchMeta(signal?: AbortSignal): Promise<MetaResponse> {
+  if (STATIC) return local().then((m) => m.fetchMeta());
   return getJson<MetaResponse>('/api/meta', signal);
 }
 
@@ -45,23 +50,31 @@ export function queryToParams(q: SearchQuery): URLSearchParams {
   return p;
 }
 
-export function search(q: SearchQuery, cursor: string | null, signal?: AbortSignal) {
+export function search(q: SearchQuery, cursor: string | null, signal?: AbortSignal): Promise<SearchResponse> {
+  if (STATIC) return local().then((m) => m.search(q, cursor));
   const p = queryToParams(q);
   if (cursor) p.set('cursor', cursor);
   return getJson<SearchResponse>(`/api/search?${p}`, signal);
 }
 
-export function fetchRecent(cursor: string | null, signal?: AbortSignal) {
+export function fetchRecent(cursor: string | null, signal?: AbortSignal): Promise<SearchResponse> {
+  if (STATIC) return local().then((m) => m.recent(cursor));
   return getJson<SearchResponse>(`/api/recent${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, signal);
 }
 
-export async function lookup(text: string, signal?: AbortSignal) {
+export async function lookup(text: string, signal?: AbortSignal): Promise<SearchResponse> {
+  if (STATIC) return (await local()).lookup(text);
   const res = await fetch('/api/lookup', { method: 'POST', body: text, signal });
   if (!res.ok) throw new Error(`${res.status}`);
   return (await res.json()) as SearchResponse;
 }
 
-export function fetchNft(slug: string, signal?: AbortSignal) {
+export async function fetchNft(slug: string, signal?: AbortSignal): Promise<NftItem> {
+  if (STATIC) {
+    const item = await (await local()).single(slug);
+    if (!item) throw new Error('404');
+    return item;
+  }
   return getJson<NftItem>(`/api/nft/${encodeURIComponent(slug)}`, signal);
 }
 
@@ -119,4 +132,6 @@ export const img = {
   /** Rendered NFT (backdrop + pattern + model) from Fragment. */
   nft: (slug: string, size: 'small' | 'medium' | 'large' = 'medium') =>
     `https://nft.fragment.com/gift/${slug.toLowerCase()}.${size}.jpg`,
+  /** Animated NFT (backdrop + pattern + model) from Fragment. */
+  nftLottie: (slug: string) => `https://nft.fragment.com/gift/${slug.toLowerCase()}.lottie.json`,
 };

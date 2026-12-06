@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Modal } from './Modal.tsx';
 import { Scene } from './Scene.tsx';
+import { Lottie } from './Lottie.tsx';
+import { STATIC } from '../env.ts';
 import { IconClose, IconExternal, IconLink, MarketIcon, TonIcon, marketLabel } from './Icons.tsx';
 import { fetchNft, img } from '../api.ts';
 import { useI18n } from '../i18n.tsx';
@@ -54,6 +56,7 @@ export function NftModal({ item: initial, gift, colors, rates, animate, onClose 
   if (item.owner?.kind === 'blockchain') owner = <span className="mono">{item.owner.address}</span>;
   else if (item.owner?.kind === 'account') owner = item.owner.name;
   else if (item.owner?.kind === 'hidden') owner = <span className="muted">{t('nft.hidden')}</span>;
+  else if (STATIC) owner = <span className="muted small">{t('nft.ownerStatic')}</span>;
   else if (loading) owner = <span className="muted">{t('nft.loading')}</span>;
   else owner = <span className="muted small">{t('nft.ownerLater')}</span>;
 
@@ -65,6 +68,8 @@ export function NftModal({ item: initial, gift, colors, rates, animate, onClose 
       <div className="nft-art">
         {animate && item.model && backdrop ? (
           <Scene gift={item.gift} model={item.model.name} symbol={item.symbol?.name} colors={backdrop} animate className="square" />
+        ) : animate && !item.missing ? (
+          <Lottie src={img.nftLottie(item.slug)} poster={img.nft(item.slug, 'large')} animate alt={title} className="nft-lottie" />
         ) : (
           <img src={img.nft(item.slug, 'large')} alt={title} />
         )}

@@ -23,6 +23,7 @@ import { fetchFragmentMeta, nftCdnLimiter, nftExists } from './sources/fragment.
 import { changesLimiter, getGiftDetail, modelPngUrl } from './sources/changes.ts';
 import { searchPortals } from './sources/portals.ts';
 import { decodePng, hueHistogram } from './colors.ts';
+import { findIssued as findIssuedBy } from '../shared/issued.ts';
 
 const CYCLE_MS = Number(process.env.ISSUED_CYCLE_MS || 60_000);
 const CRAWL_RPS = Number(process.env.CRAWL_RPS ?? 2);
@@ -40,26 +41,8 @@ export function prioritize(gifts: string[]) {
 /** In-memory copy of model colour histograms, keyed `${gift}\0${model}`. */
 export const modelHists = getModelHists();
 
-/**
- * Highest issued number, given a number known to exist (`lo`, 0 if none).
- * Gallops upwards, then binary searches the gap.
- */
-async function findIssued(slug: string, lo: number): Promise<number> {
-  const exists = (n: number) => nftExists(slug, n, 'high');
-  let step = 1;
-  let hi = lo + 1;
-  while (await exists(hi)) {
-    lo = hi;
-    step *= 2;
-    hi = lo + step;
-  }
-  // lo exists (or is 0), hi does not.
-  while (hi - lo > 1) {
-    const mid = Math.floor((lo + hi) / 2);
-    if (await exists(mid)) lo = mid;
-    else hi = mid;
-  }
-  return lo;
+function findIssued(slug: string, lo: number): Promise<number> {
+  return findIssuedBy(lo, (n) => nftExists(slug, n, 'high'));
 }
 
 async function seedFromPortals(g: GiftInfo): Promise<number> {

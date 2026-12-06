@@ -1,4 +1,5 @@
 import { AVAILABLE_MARKETS, type Currency, type Market, type OwnerKind, type SearchQuery } from '../shared/types.ts';
+import { STATIC } from './env.ts';
 
 /** Everything the "More filters" sheet edits. */
 export interface ExtraFilters {
@@ -61,8 +62,11 @@ export const emptyFilters: Filters = {
   extra: defaultExtra,
 };
 
+/** Filters that need an index of every NFT and its owner; the static build has none. */
+const needsServer = (e: ExtraFilters) => (STATIC ? [] : [e.copies, e.unique, e.chain, e.owner]);
+
 export function countExtra(e: ExtraFilters): number {
-  return [e.forSale, e.price, e.pay, e.crafted, e.mono, e.stale, e.copies, e.unique, e.chain, e.owner].filter(Boolean).length;
+  return [e.forSale, e.price, e.pay, e.crafted, e.mono, e.stale, ...needsServer(e)].filter(Boolean).length;
 }
 
 const toNum = (s: string) => {
@@ -89,10 +93,10 @@ export function toQuery(f: Filters, base: Pick<SearchQuery, 'tab' | 'sort' | 'or
     crafted: e.crafted || undefined,
     monochrome: e.mono ? e.monoMatch : undefined,
     stale: e.stale || undefined,
-    copies: e.copies || undefined,
-    unique: e.unique || undefined,
-    blockchain: e.chain ? e.chainValue : undefined,
-    ownerKinds: e.owner ? e.ownerKinds : undefined,
+    copies: (!STATIC && e.copies) || undefined,
+    unique: (!STATIC && e.unique) || undefined,
+    blockchain: !STATIC && e.chain ? e.chainValue : undefined,
+    ownerKinds: !STATIC && e.owner ? e.ownerKinds : undefined,
   };
 }
 

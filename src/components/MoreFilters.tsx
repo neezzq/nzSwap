@@ -20,6 +20,7 @@ import {
   marketLabel,
 } from './Icons.tsx';
 import { useI18n, type Key } from '../i18n.tsx';
+import { STATIC } from '../env.ts';
 import type { ExtraFilters } from '../filters.ts';
 import { ALL_MARKETS, AVAILABLE_MARKETS, type Currency, type Market, type OwnerKind, type Rates } from '../../shared/types.ts';
 
@@ -240,7 +241,9 @@ export function MoreFilters({ value, rates, onApply, onClose }: Props) {
             icon={<IconLayers size={18} />}
             color="#e5395f"
             title={t('more.copies')}
-            checked={d.copies}
+            checked={d.copies && !STATIC}
+            disabled={STATIC}
+            badge={STATIC ? t('more.noData') : undefined}
             onChange={(v) => setD((x) => ({ ...x, copies: v, unique: v ? false : x.unique }))}
           >
             <p className="mf-hint">{t('more.copiesHint')}</p>
@@ -249,12 +252,14 @@ export function MoreFilters({ value, rates, onApply, onClose }: Props) {
             icon={<IconStar size={18} />}
             color="#f5c518"
             title={t('more.unique')}
-            checked={d.unique}
+            checked={d.unique && !STATIC}
+            disabled={STATIC}
+            badge={STATIC ? t('more.noData') : undefined}
             onChange={(v) => setD((x) => ({ ...x, unique: v, copies: v ? false : x.copies }))}
           >
             <p className="mf-hint">{t('more.uniqueHint')}</p>
           </Row>
-          <Row icon={<IconLink size={18} />} color="#5fb0d0" title={t('more.chain')} checked={d.chain} onChange={(v) => set('chain', v)}>
+          <Row icon={<IconLink size={18} />} color="#5fb0d0" title={t('more.chain')} checked={d.chain && !STATIC} disabled={STATIC} badge={STATIC ? t('more.noData') : undefined} onChange={(v) => set('chain', v)}>
             <Chips<'yes' | 'no'>
               multi={false}
               options={[
@@ -265,7 +270,7 @@ export function MoreFilters({ value, rates, onApply, onClose }: Props) {
               onChange={(v) => set('chainValue', v[0])}
             />
           </Row>
-          <Row icon={<IconUser size={18} />} color="#5a5ce0" title={t('more.owner')} checked={d.owner} onChange={(v) => set('owner', v)}>
+          <Row icon={<IconUser size={18} />} color="#5a5ce0" title={t('more.owner')} checked={d.owner && !STATIC} disabled={STATIC} badge={STATIC ? t('more.noData') : undefined} onChange={(v) => set('owner', v)}>
             <Chips<OwnerKind>
               options={(['account', 'hidden', 'blockchain'] as OwnerKind[]).map((k) => ({
                 id: k,
