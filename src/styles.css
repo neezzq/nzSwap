@@ -646,6 +646,8 @@ img {
   gap: 12px;
 }
 .tool-button {
+  white-space: nowrap;
+  flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -1596,6 +1598,19 @@ img {
 }
 
 /* ---------------------------------------------------------------- responsive */
+@media (max-width: 1520px) {
+  .layout {
+    grid-template-columns: minmax(360px, 420px) minmax(0, 1fr);
+    padding-left: 36px;
+  }
+  .toolbar {
+    gap: 14px;
+  }
+  .found {
+    font-size: 18px;
+  }
+}
+
 @media (max-width: 1280px) {
   .layout {
     grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
