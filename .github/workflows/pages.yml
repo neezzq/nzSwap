@@ -1,9 +1,11 @@
 # Builds the static version of the site and publishes it on GitHub Pages
-# (https://<user>.github.io/<repo>/). Runs on every push to the default branch
-# and every half hour, refreshing issued counts, "just upgraded" numbers and
-# Fragment lots (scripts/snapshot.ts).
+# (https://<user>.github.io/<repo>/) through the gh-pages branch. Runs on every
+# push to the default branch and every half hour, refreshing issued counts,
+# "just upgraded" numbers and Fragment lots (scripts/snapshot.ts).
 #
-# One-time setup: Settings -> Pages -> Build and deployment -> Source: GitHub Actions.
+# Pages must publish from the gh-pages branch (Settings -> Pages -> Source:
+# Deploy from a branch -> gh-pages, / (root)); GitHub turns that on by itself
+# the first time the branch is pushed.
 
 name: Deploy to GitHub Pages
 
@@ -14,16 +16,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
-  pages: write
-  id-token: write
+  contents: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
 jobs:
-  build:
+  publish:
     if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -47,18 +47,16 @@ jobs:
         env:
           OUT_DIR: dist/data
 
-      - uses: actions/configure-pages@v5
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: dist
-
-  deploy:
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+      # One commit, replaced on every run, so the branch does not grow.
+      - name: Publish to the gh-pages branch
+        working-directory: dist
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          touch .nojekyll
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Publish the static site (${GITHUB_SHA::7})"
+          git push -q --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages

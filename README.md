@@ -29,9 +29,10 @@ npm run build && npm start
 
 ### GitHub Pages (без сервера)
 
-Статическая версия собирается командой `npm run build:static` и публикуется workflow
-`.github/workflows/pages.yml` на `https://<пользователь>.github.io/<репозиторий>/`. Один раз нужно включить
-Pages: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+Сайт: **https://neezzq.github.io/nzSwap/**
+
+Статическая версия собирается командой `npm run build:static`; workflow `.github/workflows/pages.yml` кладёт её
+в ветку `gh-pages`, откуда её публикует GitHub Pages (Settings → Pages → Source: Deploy from a branch → `gh-pages`).
 
 В этой версии браузер сам обращается к api.changes.tg, Portals, картинкам Fragment и курсу TON, а workflow каждые
 полчаса пересчитывает число выпущенных подарков, «только что улучшенные» и лоты Fragment (`scripts/snapshot.ts`,
