@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Select, type Option } from './Select.tsx';
 import { Scene } from './Scene.tsx';
-import { IconChevronRight, IconSearch, IconSliders, IconUpgrade } from './Icons.tsx';
+import { IconChevronRight, IconSearch, IconSliders, IconTag, IconUpgrade } from './Icons.tsx';
 import { type CatalogBackdrop, type GiftDetail, fetchAllBackdrops, fetchGiftDetail, img } from '../api.ts';
 import { Rich, useI18n } from '../i18n.tsx';
 import { type Filters, countExtra } from '../filters.ts';
@@ -12,10 +12,12 @@ interface Props {
   gifts: GiftMeta[];
   animate: boolean;
   recentActive: boolean;
+  listedActive: boolean;
   onChange: (f: Filters) => void;
   onFind: () => void;
   onMore: () => void;
   onRecent: () => void;
+  onListed: () => void;
 }
 
 const pct = (r: number | undefined | null) => (r == null ? undefined : `${r}%`);
@@ -24,7 +26,7 @@ function BackdropDot({ b }: { b: CatalogBackdrop }) {
   return <span className="dot" style={{ background: `radial-gradient(circle at 50% 45%, ${b.hex.centerColor}, ${b.hex.edgeColor})` }} />;
 }
 
-export function FilterPanel({ filters, gifts, animate, recentActive, onChange, onFind, onMore, onRecent }: Props) {
+export function FilterPanel({ filters, gifts, animate, recentActive, listedActive, onChange, onFind, onMore, onRecent, onListed }: Props) {
   const { t, fmt } = useI18n();
   const [detail, setDetail] = useState<GiftDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -229,7 +231,15 @@ export function FilterPanel({ filters, gifts, animate, recentActive, onChange, o
       </form>
 
       <div className="presets">
-        <div className="presets-title">{t('tabs.gifts')}</div>
+        <div className="presets-title">{t('presets.title')}</div>
+        <button type="button" className={`preset ${listedActive ? 'active' : ''}`} onClick={onListed}>
+          <IconTag size={22} className="accent" />
+          <span>
+            <strong>{t('presets.listed')}</strong>
+            <small>{t('presets.listedHint')}</small>
+          </span>
+          <IconChevronRight size={18} />
+        </button>
         <button type="button" className={`preset ${recentActive ? 'active' : ''}`} onClick={onRecent}>
           <IconUpgrade size={22} className="accent" />
           <span>

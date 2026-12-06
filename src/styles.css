@@ -605,9 +605,10 @@ img {
   top: 0;
   z-index: 20;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 18px;
-  padding: 28px 0 18px;
+  gap: 14px 18px;
+  padding: 28px 0 16px;
   margin-top: -28px;
   background: var(--bg);
 }
@@ -763,12 +764,31 @@ img {
   margin: 0 0 16px;
 }
 .notes p {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   margin: 0;
-  padding: 10px 14px;
+  padding: 10px 12px 10px 14px;
   border-radius: 12px;
   background: var(--accent-soft);
   color: var(--text-2);
   font-size: 14px;
+}
+.notes p span {
+  flex: 1;
+}
+.note-close {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.note-close:hover {
+  color: var(--text);
+  background: rgba(127, 127, 127, 0.15);
 }
 
 /* ---------------------------------------------------------------- grid & cards */
@@ -941,6 +961,15 @@ img {
 .row-title {
   font-weight: 600;
   font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.row-end {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 .row-sub {
   color: var(--muted);
@@ -1598,6 +1627,140 @@ img {
   font-size: 15px;
 }
 
+/* ---------------------------------------------------------------- quick chips, live feed */
+.topbar,
+.results-head,
+.menu-scrim {
+  display: none;
+}
+.quick {
+  order: 10;
+  flex: 0 0 100%;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.quick::-webkit-scrollbar {
+  display: none;
+}
+.chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+.chip svg {
+  color: var(--accent-text);
+}
+.chip:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+.chip.on {
+  background: var(--accent-soft);
+  border-color: rgba(91, 140, 255, 0.35);
+  color: var(--accent-text);
+}
+.chip .count-badge {
+  min-width: 20px;
+  height: 20px;
+  font-size: 12px;
+  padding: 0 6px;
+}
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #34c759;
+  animation: live-pulse 1.6s infinite;
+}
+@keyframes live-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(52, 199, 89, 0.55);
+  }
+  70% {
+    box-shadow: 0 0 0 7px rgba(52, 199, 89, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(52, 199, 89, 0);
+  }
+}
+/* Sticks under the toolbar without taking space in the page. */
+.fresh-wrap {
+  position: sticky;
+  top: 164px;
+  z-index: 25;
+  height: 0;
+  display: flex;
+  justify-content: center;
+}
+.fresh-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  animation: pop 0.2s var(--ease);
+}
+.fresh-pill:hover {
+  background: var(--accent-hover);
+}
+.card.fresh {
+  animation: fresh-in 0.5s var(--ease);
+}
+.card.fresh::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 2px var(--accent);
+  pointer-events: none;
+  animation: fresh-glow 5s forwards;
+}
+.row.fresh {
+  animation: fresh-in 0.5s var(--ease), fresh-row 5s forwards;
+}
+@keyframes fresh-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@keyframes fresh-glow {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes fresh-row {
+  0%,
+  60% {
+    border-color: var(--accent);
+  }
+}
+
 /* ---------------------------------------------------------------- responsive */
 @media (max-width: 1520px) {
   .layout {
@@ -1635,37 +1798,142 @@ img {
     padding: 0 16px;
     gap: 0;
   }
+
+  /* Top bar: title, paste, settings. */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: calc(12px + env(safe-area-inset-top)) 16px 2px;
+  }
+  .topbar .brand {
+    margin-right: auto;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .topbar .pill-button {
+    height: 40px;
+    padding: 0 14px;
+    font-size: 15px;
+  }
+  .topbar .tool-button.icon-only {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+
+  /* Sticky bar: tabs, then the chip row (filters, just listed, just upgraded). */
+  .toolbar {
+    gap: 10px;
+    margin: 0 -16px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .tabs {
+    flex: 1;
+  }
+  .tabs button {
+    flex: 1;
+    height: 38px;
+    padding: 0 10px;
+    font-size: 15px;
+  }
+  .quick {
+    flex: 0 0 calc(100% + 32px);
+    margin: 0 -16px;
+    padding: 0 16px;
+  }
+  .chip {
+    height: 36px;
+    padding: 0 13px;
+    font-size: 14px;
+    gap: 7px;
+  }
+
+  /* Count, sort and view under the sticky bar. */
+  .results-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 0;
+  }
+  .results-head .found {
+    flex: 1;
+    font-size: 17px;
+  }
+  .results-head .tool-button {
+    height: 40px;
+    padding: 0 12px;
+    border-radius: 12px;
+    font-size: 15px;
+  }
+  .results-head .view-toggle {
+    padding: 3px;
+    border-radius: 12px;
+  }
+  .results-head .view-toggle button {
+    width: 36px;
+    height: 32px;
+    border-radius: 9px;
+  }
+  .fresh-wrap {
+    top: 124px;
+  }
+
+  /* Filters: a full-screen sheet that slides up. */
   .left {
     position: fixed;
     inset: 0;
     z-index: 60;
+    /* align-self: start (desktop) would size the fixed sheet to its content */
+    align-self: stretch;
     max-height: none;
-    padding: 20px 16px 32px;
+    padding: 0 16px calc(20px + env(safe-area-inset-bottom));
     background: var(--bg);
-    transform: translateX(-100%);
-    transition: transform 0.25s var(--ease);
+    overscroll-behavior: contain;
+    transform: translateY(100%);
+    visibility: hidden;
+    transition: transform 0.28s var(--ease), visibility 0s 0.28s;
   }
   .left.open {
     transform: none;
+    visibility: visible;
+    transition: transform 0.28s var(--ease);
   }
-  .filters-toggle {
-    display: inline-flex;
-    width: 44px;
-    padding: 0;
-    justify-content: center;
-    flex-shrink: 0;
+  .drawer-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    margin: 0 -16px 14px;
+    padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
   }
-  .toolbar {
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 12px 0;
-    margin-top: 0;
+  .drawer-head h2 {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
   }
-  .found {
-    order: 5;
-    width: 100%;
-    font-size: 17px;
+  .drawer-head .tool-button.icon-only {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
   }
+  .left .preview-card {
+    margin-bottom: 18px;
+  }
+  .left .presets {
+    display: none;
+  }
+  .left .find {
+    position: sticky;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    z-index: 2;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  }
+
   .tool-button,
   .tool-button.icon-only {
     height: 44px;
@@ -1677,8 +1945,11 @@ img {
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     gap: 12px;
   }
+  .card .price-pill .usd {
+    display: none;
+  }
   .footer {
-    padding: 18px 16px 24px;
+    padding: 18px 16px calc(24px + env(safe-area-inset-bottom));
   }
   .nft-modal {
     grid-template-columns: 1fr;
@@ -1718,9 +1989,6 @@ img {
     left: 5px;
     padding: 2px 6px;
   }
-  .toolbar-end {
-    gap: 6px;
-  }
   .modal-backdrop {
     padding: 0;
     place-items: end stretch;
@@ -1736,33 +2004,59 @@ img {
   .range-dash {
     display: none;
   }
-  .left-head h1 {
-    font-size: 26px;
-    white-space: nowrap;
+  .results-head .found {
+    font-size: 15px;
   }
-  .left-head .pill-button {
-    height: 40px;
-    padding: 0 14px;
-    font-size: 14px;
-    white-space: nowrap;
+  /* Sort shows its icon and direction; the menu opens as a bottom sheet. */
+  .results-head .sort-label {
+    display: none;
   }
-  .tabs {
-    flex: 1;
-  }
-  .tabs button {
-    flex: 1;
+  .results-head .tool-button {
     padding: 0 10px;
+    gap: 4px;
   }
-  .toolbar-end {
-    width: 100%;
-    margin-left: 0;
+  /* Listing time under the price. */
+  .row {
+    gap: 12px;
+    padding-right: 10px;
   }
-  .toolbar-end .menu-wrap {
-    flex: 1;
+  .row-end {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
   }
-  .toolbar-end .menu-wrap > .tool-button {
-    width: 100%;
-    justify-content: center;
+  .row-time {
+    font-size: 12px;
+    order: 2;
+  }
+  /* One button that switches to the other view. */
+  .results-head .view-toggle button.on {
+    display: none;
+  }
+  .notes p {
+    padding: 8px 10px 8px 12px;
+    font-size: 13px;
+  }
+  .menu-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: var(--overlay);
+    animation: fade 0.15s;
+  }
+  .menu {
+    position: fixed;
+    top: auto;
+    left: 8px;
+    right: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    z-index: 91;
+    width: auto;
+    animation: rise 0.2s var(--ease);
+  }
+  .menu-item {
+    padding: 13px 12px;
   }
   .select-button,
   .input,

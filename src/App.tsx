@@ -6,17 +6,22 @@ import { PasteModal } from './components/PasteModal.tsx';
 import { NftModal } from './components/NftModal.tsx';
 import { SortMenu } from './components/SortMenu.tsx';
 import { type BackdropColors, NftCard, NftRow } from './components/NftCard.tsx';
-import { IconCopy, IconGear, IconGrid, IconList, IconSliders } from './components/Icons.tsx';
+import { IconArrowUp, IconClose, IconCopy, IconGear, IconGrid, IconList, IconSliders, IconTag, IconUpgrade } from './components/Icons.tsx';
 import { type CatalogBackdrop, fetchAllBackdrops, fetchMeta } from './api.ts';
 import { I18nContext, Rich, browserLang, makeI18n, type Key } from './i18n.tsx';
 import { useSettings } from './settings.ts';
-import { type Filters, emptyFilters, filtersFromUrl, filtersToUrl, toQuery } from './filters.ts';
+import { type Filters, countExtra, emptyFilters, filtersFromUrl, filtersToUrl, toQuery } from './filters.ts';
 import { type ResultsRequest, useResults } from './useResults.ts';
+import { useMedia } from './useMedia.ts';
 import type { MetaResponse, NftItem, SortKey, SortOrder, Tab } from '../shared/types.ts';
 
 const DEFAULT_SORT: Record<Tab, [SortKey, SortOrder]> = { gifts: ['number', 'asc'], sales: ['date', 'desc'] };
 
 type View = { kind: 'search' } | { kind: 'recent' } | { kind: 'lookup'; text: string };
+
+/** How often the "just listed" and "just upgraded" feeds check for new items. */
+const LIVE_LISTED_MS = 15_000;
+const LIVE_RECENT_MS = 30_000;
 
 export default function App() {
   const [settings, updateSettings] = useSettings();
@@ -45,6 +50,7 @@ export default function App() {
   const [modal, setModal] = useState<null | 'more' | 'settings' | 'paste'>(null);
   const [openItem, setOpenItem] = useState<NftItem | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const mobile = useMedia('(max-width: 980px)');
 
   useEffect(() => {
     let live = true;
@@ -69,7 +75,16 @@ export default function App() {
     if (view.kind === 'lookup') return { kind: 'lookup', text: view.text };
     return { kind: 'search', query: toQuery(applied, { tab, sort, order }) };
   }, [view, applied, tab, sort, order]);
-  const results = useResults(request);
+  // "Just listed": the sales tab, newest first (with any filters applied).
+  const listedView = view.kind === 'search' && tab === 'sales' && sort === 'date' && order === 'desc';
+  const results = useResults(request, listedView ? LIVE_LISTED_MS : view.kind === 'recent' ? LIVE_RECENT_MS : 0);
+
+  // New items go straight on top while the list is scrolled to the top;
+  // further down, a button offers them instead of shifting the page.
+  const { fresh, showFresh } = results;
+  useEffect(() => {
+    if (fresh.length && window.scrollY < 160) showFresh();
+  }, [fresh, showFresh]);
 
   useEffect(() => {
     if (view.kind !== 'search') return;
@@ -106,8 +121,49 @@ export default function App() {
     if (view.kind !== 'search') setView({ kind: 'search' });
   };
 
+  const showListed = () => {
+    setTab('sales');
+    setSortState(['date', 'desc']);
+    setView({ kind: 'search' });
+    setPanelOpen(false);
+    window.scrollTo({ top: 0 });
+  };
+
+  const showRecent = () => {
+    setView({ kind: 'recent' });
+    setPanelOpen(false);
+    window.scrollTo({ top: 0 });
+  };
+
+  // The filters sheet on phones: no page scroll behind it, Escape closes it.
+  useEffect(() => {
+    if (!mobile) setPanelOpen(false);
+  }, [mobile]);
+  useEffect(() => {
+    if (!panelOpen || !mobile) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !modal && setPanelOpen(false);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [panelOpen, mobile, modal]);
+
   const giftsByName = useMemo(() => new Map((meta?.gifts ?? []).map((g) => [g.name, g])), [meta]);
   const isSales = view.kind === 'search' && (tab === 'sales' || results.mode === 'market');
+  const activeFilters =
+    [applied.gift, applied.model, applied.backdrop, applied.symbol, applied.num.trim()].filter(Boolean).length +
+    countExtra(applied.extra);
+
+  // Re-render listing times ("2 min ago") every half minute.
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!isSales) return;
+    const id = setInterval(() => setTick((n) => n + 1), 30_000);
+    return () => clearInterval(id);
+  }, [isSales]);
 
   // ------------------------------------------------------------ header text
   let found: string;
@@ -117,6 +173,25 @@ export default function App() {
   else if (results.total === 0 || (results.total == null && results.items.length === 0)) found = t('found.none');
   else if (results.total == null) found = t('found.many', { n: fmt(results.items.length) });
   else found = tn(isSales ? 'found.sales' : 'found.gifts', results.total);
+
+  // Notes the user closed stay hidden for this visit.
+  const [hiddenNotes, setHiddenNotes] = useState<string[]>(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem('nzswap.hiddenNotes') ?? '[]') as string[];
+    } catch {
+      return [];
+    }
+  });
+  const hideNote = (key: string) => {
+    const next = [...hiddenNotes, key];
+    setHiddenNotes(next);
+    try {
+      sessionStorage.setItem('nzswap.hiddenNotes', JSON.stringify(next));
+    } catch {
+      /* private mode */
+    }
+  };
+  const notes = results.notes.filter((n) => !hiddenNotes.includes(n));
 
   const noteText = (key: string) => {
     if (key === 'note.indexPartial' && results.coverage) {
@@ -131,38 +206,78 @@ export default function App() {
     return t(key as Key);
   };
 
+  const sortMenu = (
+    <SortMenu
+      tab={tab}
+      sort={sort}
+      order={order}
+      disabled={view.kind !== 'search'}
+      saved={!!settings.savedSort[tab]}
+      onChange={changeSort}
+      onSave={(save) => updateSettings({ savedSort: { ...settings.savedSort, [tab]: save ? [sort, order] : undefined } })}
+    />
+  );
+
+  const viewToggle = (
+    <div className="view-toggle">
+      <button type="button" className={settings.view === 'grid' ? 'on' : ''} aria-label={t('view.grid')} onClick={() => updateSettings({ view: 'grid' })}>
+        <IconGrid size={18} />
+      </button>
+      <button type="button" className={settings.view === 'list' ? 'on' : ''} aria-label={t('view.list')} onClick={() => updateSettings({ view: 'list' })}>
+        <IconList size={18} />
+      </button>
+    </div>
+  );
+
   return (
     <I18nContext.Provider value={i18n}>
       <div className="app">
+        {mobile && (
+          <header className="topbar">
+            <span className="brand">{t('app.title')}</span>
+            <button type="button" className="pill-button" onClick={() => setModal('paste')}>
+              <IconCopy size={17} />
+              {t('app.pasteShort')}
+            </button>
+            <button type="button" className="tool-button icon-only" aria-label={t('app.settings')} onClick={() => setModal('settings')}>
+              <IconGear size={18} />
+            </button>
+          </header>
+        )}
         <div className="layout">
-          <div className={`left ${panelOpen ? 'open' : ''}`}>
-            <header className="left-head">
-              <h1>{t('app.title')}</h1>
-              <button type="button" className="pill-button" onClick={() => setModal('paste')}>
-                <IconCopy size={18} />
-                {t('app.paste')}
-              </button>
-            </header>
+          <div className={`left ${panelOpen ? 'open' : ''}`} inert={mobile && !panelOpen}>
+            {mobile ? (
+              <header className="left-head drawer-head">
+                <h2>{t('app.filters')}</h2>
+                <button type="button" className="tool-button icon-only" aria-label={t('app.close')} onClick={() => setPanelOpen(false)}>
+                  <IconClose size={20} />
+                </button>
+              </header>
+            ) : (
+              <header className="left-head">
+                <h1>{t('app.title')}</h1>
+                <button type="button" className="pill-button" onClick={() => setModal('paste')}>
+                  <IconCopy size={18} />
+                  {t('app.paste')}
+                </button>
+              </header>
+            )}
             <FilterPanel
               filters={draft}
               gifts={meta?.gifts ?? []}
               animate={!settings.noAnimations}
               recentActive={view.kind === 'recent'}
+              listedActive={listedView}
               onChange={setDraft}
               onFind={find}
               onMore={() => setModal('more')}
-              onRecent={() => {
-                setView({ kind: 'recent' });
-                setPanelOpen(false);
-              }}
+              onRecent={showRecent}
+              onListed={showListed}
             />
           </div>
 
           <main className="right">
             <div className="toolbar">
-              <button type="button" className="tool-button filters-toggle" onClick={() => setPanelOpen((o) => !o)}>
-                <IconSliders size={18} />
-              </button>
               <div className="tabs" role="tablist">
                 {(['gifts', 'sales'] as Tab[]).map((k) => (
                   <button
@@ -177,49 +292,76 @@ export default function App() {
                   </button>
                 ))}
               </div>
-              <h2 className="found" aria-live="polite">
-                {found}
-              </h2>
-              <div className="toolbar-end">
-                <SortMenu
-                  tab={tab}
-                  sort={sort}
-                  order={order}
-                  disabled={view.kind !== 'search'}
-                  saved={!!settings.savedSort[tab]}
-                  onChange={changeSort}
-                  onSave={(save) =>
-                    updateSettings({ savedSort: { ...settings.savedSort, [tab]: save ? [sort, order] : undefined } })
-                  }
-                />
-                <div className="view-toggle">
-                  <button
-                    type="button"
-                    className={settings.view === 'grid' ? 'on' : ''}
-                    aria-label={t('view.grid')}
-                    onClick={() => updateSettings({ view: 'grid' })}
-                  >
-                    <IconGrid size={18} />
+              {!mobile && (
+                <>
+                  <h2 className="found" aria-live="polite">
+                    {found}
+                  </h2>
+                  <div className="toolbar-end">
+                    {sortMenu}
+                    {viewToggle}
+                    <button type="button" className="tool-button icon-only" aria-label={t('app.settings')} onClick={() => setModal('settings')}>
+                      <IconGear size={18} />
+                    </button>
+                  </div>
+                </>
+              )}
+              <div className="quick">
+                {mobile && (
+                  <button type="button" className={`chip ${activeFilters ? 'on' : ''}`} onClick={() => setPanelOpen(true)}>
+                    <IconSliders size={16} />
+                    {t('app.filters')}
+                    {activeFilters > 0 && <span className="count-badge">{activeFilters}</span>}
                   </button>
-                  <button
-                    type="button"
-                    className={settings.view === 'list' ? 'on' : ''}
-                    aria-label={t('view.list')}
-                    onClick={() => updateSettings({ view: 'list' })}
-                  >
-                    <IconList size={18} />
-                  </button>
-                </div>
-                <button type="button" className="tool-button icon-only" aria-label={t('app.settings')} onClick={() => setModal('settings')}>
-                  <IconGear size={18} />
+                )}
+                <button type="button" className={`chip ${listedView ? 'on' : ''}`} aria-pressed={listedView} onClick={showListed}>
+                  <IconTag size={16} />
+                  {t('presets.listed')}
+                  {listedView && <span className="live-dot" title={t('live.on')} />}
+                </button>
+                <button type="button" className={`chip ${view.kind === 'recent' ? 'on' : ''}`} aria-pressed={view.kind === 'recent'} onClick={showRecent}>
+                  <IconUpgrade size={16} />
+                  {t('presets.recent')}
+                  {view.kind === 'recent' && <span className="live-dot" title={t('live.on')} />}
                 </button>
               </div>
             </div>
 
-            {results.notes.length > 0 && (
+            {mobile && (
+              <div className="results-head">
+                <h2 className="found" aria-live="polite">
+                  {found}
+                </h2>
+                {sortMenu}
+                {viewToggle}
+              </div>
+            )}
+
+            {fresh.length > 0 && (
+              <div className="fresh-wrap">
+                <button
+                  type="button"
+                  className="fresh-pill"
+                  onClick={() => {
+                    showFresh();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                >
+                  <IconArrowUp size={16} />
+                  {tn(view.kind === 'recent' ? 'live.newGifts' : 'live.newListings', fresh.length)}
+                </button>
+              </div>
+            )}
+
+            {notes.length > 0 && (
               <div className="notes">
-                {results.notes.map((n) => (
-                  <p key={n}>{noteText(n)}</p>
+                {notes.map((n) => (
+                  <p key={n}>
+                    <span>{noteText(n)}</span>
+                    <button type="button" className="note-close" aria-label={t('app.hideNote')} onClick={() => hideNote(n)}>
+                      <IconClose size={14} />
+                    </button>
+                  </p>
                 ))}
               </div>
             )}
@@ -245,9 +387,27 @@ export default function App() {
               <div className={settings.view === 'grid' ? 'grid' : 'list'}>
                 {results.items.map((item) =>
                   settings.view === 'grid' ? (
-                    <NftCard key={item.slug} item={item} colors={colors} rates={meta?.rates ?? null} showTime={isSales} onOpen={setOpenItem} />
+                    <NftCard
+                      key={item.slug}
+                      item={item}
+                      colors={colors}
+                      rates={meta?.rates ?? null}
+                      showTime={isSales}
+                      highlight={results.added.has(item.slug.toLowerCase())}
+                      tick={isSales ? tick : 0}
+                      onOpen={setOpenItem}
+                    />
                   ) : (
-                    <NftRow key={item.slug} item={item} colors={colors} rates={meta?.rates ?? null} showTime={isSales} onOpen={setOpenItem} />
+                    <NftRow
+                      key={item.slug}
+                      item={item}
+                      colors={colors}
+                      rates={meta?.rates ?? null}
+                      showTime={isSales}
+                      highlight={results.added.has(item.slug.toLowerCase())}
+                      tick={isSales ? tick : 0}
+                      onOpen={setOpenItem}
+                    />
                   ),
                 )}
               </div>

@@ -34,10 +34,14 @@ interface Props {
   colors: BackdropColors;
   rates: Rates | null;
   showTime: boolean;
+  /** Just added by a live update. */
+  highlight?: boolean;
+  /** Changes every half minute so "2 min ago" stays current. */
+  tick?: number;
   onOpen: (item: NftItem) => void;
 }
 
-export const NftCard = memo(function NftCard({ item, colors, rates, showTime, onOpen }: Props) {
+export const NftCard = memo(function NftCard({ item, colors, rates, showTime, highlight, onOpen }: Props) {
   const { t } = useI18n();
   const [failed, setFailed] = useState(false);
   const c = item.backdrop ? colors.get(item.backdrop.name) : undefined;
@@ -45,7 +49,7 @@ export const NftCard = memo(function NftCard({ item, colors, rates, showTime, on
   return (
     <button
       type="button"
-      className="card"
+      className={highlight ? 'card fresh' : 'card'}
       style={c ? { background: `radial-gradient(circle at 50% 45%, ${c.centerColor}, ${c.edgeColor})` } : undefined}
       onClick={() => onOpen(item)}
       title={title}
@@ -67,7 +71,7 @@ export const NftCard = memo(function NftCard({ item, colors, rates, showTime, on
   );
 });
 
-export const NftRow = memo(function NftRow({ item, colors, rates, showTime, onOpen }: Props) {
+export const NftRow = memo(function NftRow({ item, colors, rates, showTime, highlight, onOpen }: Props) {
   const { t } = useI18n();
   const c = item.backdrop ? colors.get(item.backdrop.name) : undefined;
   const attrs = [item.model, item.backdrop, item.symbol]
@@ -75,7 +79,7 @@ export const NftRow = memo(function NftRow({ item, colors, rates, showTime, onOp
     .map((a) => (a.rarity != null ? `${a.name} ${a.rarity}%` : a.name))
     .join(' · ');
   return (
-    <button type="button" className="row" onClick={() => onOpen(item)}>
+    <button type="button" className={highlight ? 'row fresh' : 'row'} onClick={() => onOpen(item)}>
       <span className="row-thumb" style={c ? { background: c.edgeColor } : undefined}>
         <img src={img.nft(item.slug, 'small')} alt="" loading="lazy" />
       </span>
@@ -85,8 +89,10 @@ export const NftRow = memo(function NftRow({ item, colors, rates, showTime, onOp
         </span>
         <span className="row-sub">{attrs || '—'}</span>
       </span>
-      {showTime && item.listing?.listedAt && <span className="row-time">{timeAgo(item.listing.listedAt, t)}</span>}
-      <span className="row-price">{item.listing && <PricePill item={item} rates={rates} />}</span>
+      <span className="row-end">
+        {showTime && item.listing?.listedAt && <span className="row-time">{timeAgo(item.listing.listedAt, t)}</span>}
+        <span className="row-price">{item.listing && <PricePill item={item} rates={rates} />}</span>
+      </span>
     </button>
   );
 });

@@ -39,9 +39,11 @@ export function SortMenu({ tab, sort, order, saved, disabled, onChange, onSave }
     <div className="menu-wrap" ref={root}>
       <button type="button" className="tool-button" disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <IconSort size={18} />
-        <span>{t(`sort.${sort}` as Key)}</span>
+        <span className="sort-label">{t(`sort.${sort}` as Key)}</span>
         <IconArrowUp size={16} className={order === 'desc' ? 'flip' : ''} />
       </button>
+      {/* On phones the menu is a bottom sheet; this dims the page behind it. */}
+      {open && <div className="menu-scrim" onClick={() => setOpen(false)} />}
       {open && (
         <div className="menu" role="menu">
           {KEYS[tab].map((k) => (
