@@ -2,7 +2,7 @@
 // Thanks to @GiftChanges for this API (api.changes.tg).
 // In the static build (GitHub Pages) the same calls run in the browser: src/static.
 
-import type { MetaResponse, NftItem, SearchQuery, SearchResponse } from '../shared/types.ts';
+import type { MetaResponse, NftItem, RecentFilters, SearchQuery, SearchResponse } from '../shared/types.ts';
 import { STATIC } from './env.ts';
 
 const local = () => import('./static/search.ts');
@@ -57,9 +57,22 @@ export function search(q: SearchQuery, cursor: string | null, signal?: AbortSign
   return getJson<SearchResponse>(`/api/search?${p}`, signal);
 }
 
-export function fetchRecent(cursor: string | null, signal?: AbortSignal): Promise<SearchResponse> {
-  if (STATIC) return local().then((m) => m.recent(cursor));
-  return getJson<SearchResponse>(`/api/recent${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, signal);
+export function fetchRecent(filters: RecentFilters, cursor: string | null, signal?: AbortSignal): Promise<SearchResponse> {
+  if (STATIC) return local().then((m) => m.recent(cursor, filters));
+  const p = new URLSearchParams();
+  for (const k of ['gift', 'model', 'backdrop', 'symbol'] as const) if (filters[k]) p.set(k, filters[k]);
+  if (cursor) p.set('cursor', cursor);
+  return getJson<SearchResponse>(`/api/recent?${p}`, signal);
+}
+
+/** Model, backdrop and symbol of one number, for cards that came without them. */
+export async function fetchAttrs(slug: string, signal?: AbortSignal): Promise<NftItem> {
+  if (STATIC) {
+    const item = await (await local()).attrs(slug);
+    if (!item) throw new Error('404');
+    return item;
+  }
+  return fetchNft(slug, signal);
 }
 
 export async function lookup(text: string, signal?: AbortSignal): Promise<SearchResponse> {

@@ -8,6 +8,8 @@
 import {
   type GiftInfo,
   type PortalsSort,
+  detected,
+  detectNft,
   findGift,
   getBackdropCenters,
   getCatalog,
@@ -16,6 +18,7 @@ import {
   getPortalsCollections,
   getRates,
   getSnapshot,
+  getUpgradeAttrs,
   giftSlug,
   liveIssued,
   modelHist,
@@ -23,9 +26,11 @@ import {
   portalsByNumber,
   searchPortals,
   toTon,
+  withAttrs,
 } from './sources.ts';
 import { decodeCursor, encodeCursor } from './net.ts';
 import { backdropMatch } from '../../shared/colors.ts';
+import type { UpgradeRange } from '../../shared/snapshot.ts';
 import {
   ALL_MARKETS,
   AVAILABLE_MARKETS,
@@ -33,6 +38,7 @@ import {
   type GiftMeta,
   type MetaResponse,
   type NftItem,
+  type RecentFilters,
   type SearchQuery,
   type SearchResponse,
 } from '../../shared/types.ts';
@@ -353,23 +359,27 @@ async function searchMarket(q: SearchQuery, status: 'listed' | 'any'): Promise<S
  * Numbers issued since the snapshot, checked live. The check runs at most once
  * a minute; results that take longer than `waitMs` show up on the next call.
  */
-const live: [string, number, number, number][] = [];
+const live: UpgradeRange[] = [];
 let liveRun: { at: number; done: Promise<void> } | null = null;
+let lastCheckAt = 0;
 
-async function checkLiveUpgrades(waitMs = 2500): Promise<[string, number, number, number][]> {
+async function checkLiveUpgrades(waitMs = 2500): Promise<UpgradeRange[]> {
   if (!liveRun || Date.now() - liveRun.at > 60_000) {
     const at = Date.now();
     const done = (async () => {
       const [snap, gifts] = await Promise.all([getSnapshot(), getCatalog()]);
+      // Numbers found now appeared after the previous check (or the snapshot).
+      const since = lastCheckAt || snap?.updatedAt || at;
       await Promise.all(
         gifts.map(async (g) => {
           const base = snap?.gifts[g.name]?.issued;
           if (!base) return;
           const known = Math.max(base, ...live.filter((r) => r[0] === g.name).map((r) => r[2]));
           const issued = await liveIssued(g.name).catch(() => 0);
-          if (issued > known) live.unshift([g.name, known + 1, issued, Date.now()]);
+          if (issued > known) live.unshift([g.name, known + 1, issued, Date.now(), since]);
         }),
       );
+      lastCheckAt = at;
     })();
     liveRun = { at, done };
   }
@@ -377,33 +387,99 @@ async function checkLiveUpgrades(waitMs = 2500): Promise<[string, number, number
   return [...live];
 }
 
-export async function recent(cursor: string | null): Promise<SearchResponse> {
-  const [snap, fresh, gifts] = await Promise.all([getSnapshot(), checkLiveUpgrades(), getCatalog()]);
-  const byName = new Map(gifts.map((g) => [g.name, g]));
-  const ranges = [...fresh, ...(snap?.upgrades ?? [])].sort((x, y) => y[3] - x[3]);
-  const total = ranges.reduce((s, r) => s + (r[2] - r[1] + 1), 0);
-  const offset = decodeCursor<{ o: number }>(cursor)?.o ?? 0;
-  const items: NftItem[] = [];
-  let skip = offset;
-  for (const [name, from, to] of ranges) {
+/** A scan gap longer than this makes the time an estimate. */
+const EXACT_MS = 3 * 60_000;
+/** Animations read per request to answer a model, backdrop or symbol filter. */
+const DETECT_PER_CALL = 48;
+
+interface FeedEntry {
+  g: GiftInfo;
+  n: number;
+  seenAt: number;
+  approx: boolean;
+}
+
+/** Every number in the feed, newest first, with the time it appeared (estimated within a scan gap). */
+function feedEntries(ranges: UpgradeRange[], byName: Map<string, GiftInfo>): FeedEntry[] {
+  const sorted = [...ranges].sort((x, y) => y[3] - x[3]);
+  const out: FeedEntry[] = [];
+  for (const [i, [name, from, to, seen, since]] of sorted.entries()) {
     const g = byName.get(name);
-    const size = to - from + 1;
-    if (skip >= size) {
-      skip -= size;
-      continue;
+    if (!g) continue;
+    // Older files lack the start of the gap; the gift's previous range ends it.
+    const start = since ?? sorted.slice(i + 1).find((r) => r[0] === name)?.[3] ?? null;
+    const gap = start == null ? Infinity : seen - start;
+    // k numbers spread evenly over the gap: the i-th at i/(k+1) of it.
+    for (let n = to; n >= from; n--) {
+      const at = start == null ? seen : start + ((n - from + 1) / (to - from + 2)) * gap;
+      out.push({ g, n, seenAt: Math.round(at), approx: gap > EXACT_MS });
     }
-    for (let n = to - skip; n >= from && items.length < PAGE_SIZE; n--) if (g) items.push(bare(g, n));
-    skip = 0;
-    if (items.length >= PAGE_SIZE) break;
   }
+  // Interpolated times interleave ranges of different gifts.
+  return out.sort((x, y) => y.seenAt - x.seenAt || y.n - x.n);
+}
+
+export async function recent(cursor: string | null, f: RecentFilters = {}): Promise<SearchResponse> {
+  // The first check after the page opens catches up with the snapshot and takes longer.
+  const [snap, fresh, gifts, known] = await Promise.all([
+    getSnapshot(),
+    checkLiveUpgrades(lastCheckAt ? 2500 : 8000),
+    getCatalog(),
+    getUpgradeAttrs(),
+  ]);
+  const byName = new Map(gifts.map((g) => [g.name, g]));
+  const all = feedEntries([...fresh, ...(snap?.upgrades ?? [])], byName);
+  const counts: Record<string, number> = {};
+  for (const e of all) counts[e.g.name] = (counts[e.g.name] ?? 0) + 1;
+
+  const namesOf = (e: FeedEntry) => known?.attrs[e.g.name]?.[e.n] ?? detected.get(`${e.g.name}#${e.n}`) ?? null;
+  let list = f.gift ? all.filter((e) => e.g.name === f.gift) : all;
+  const notes: string[] = [];
+  let partial = false;
+  if (f.model || f.backdrop || f.symbol) {
+    // Numbers the job has not recognised yet are read here, newest first, a few per request.
+    const unknown = list.filter((e) => !namesOf(e)).slice(0, DETECT_PER_CALL);
+    await Promise.all(unknown.map((e) => detectNft(`${e.g.name}#${e.n}`).catch(() => null)));
+    partial = list.some((e) => !namesOf(e));
+    list = list.filter((e) => {
+      const a = namesOf(e);
+      return !!a && (!f.model || a[0] === f.model) && (!f.backdrop || a[1] === f.backdrop) && (!f.symbol || a[2] === f.symbol);
+    });
+    if (partial) notes.push('note.recentPartial');
+  }
+
+  const offset = decodeCursor<{ o: number }>(cursor)?.o ?? 0;
+  const page = list.slice(offset, offset + PAGE_SIZE);
+  const items = await Promise.all(
+    page.map(async (e) => {
+      const item: NftItem = { ...bare(e.g, e.n), seenAt: e.seenAt, seenApprox: e.approx };
+      const names = namesOf(e);
+      return names ? withAttrs(item, names) : item;
+    }),
+  );
   const end = offset + PAGE_SIZE;
+  if (all.length === 0) notes.push('note.recentStatic');
   return {
     items,
-    total,
-    next: end < total ? encodeCursor({ o: end }) : null,
+    total: list.length,
+    totalApprox: partial,
+    next: end < list.length ? encodeCursor({ o: end }) : null,
     mode: 'recent',
-    notes: total === 0 ? ['note.recentStatic'] : [],
+    notes,
+    counts,
   };
+}
+
+/** Model, backdrop and symbol of one number, read from its animation (cards of the feed). */
+export async function attrs(slug: string): Promise<NftItem | null> {
+  const m = slug.match(/^(.+)-(\d+)$/);
+  if (!m) return null;
+  const g = await findGift(m[1]);
+  const num = Number(m[2]);
+  if (!g || !num) return null;
+  const known = (await getUpgradeAttrs())?.attrs[g.name]?.[num];
+  const names = known ?? (await detectNft(`${g.name}#${num}`));
+  return withAttrs(bare(g, num), names);
 }
 
 // ---------------------------------------------------------------- lookup, single
@@ -457,6 +533,9 @@ export async function single(slug: string): Promise<NftItem | null> {
     item.symbol = found.symbol;
     item.listing = found.listing ?? null;
     item.crafted = found.crafted || (found.model ? crafted.get(g.name)?.has(found.model.name) ?? false : false);
+    return item;
   }
-  return item;
+  // Not on Portals: read the attributes from the NFT's animation.
+  const names = await detectNft(`${g.name}#${num}`).catch(() => null);
+  return names ? { ...(await withAttrs(item, names)), listing: null } : item;
 }

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchNft, fetchRecent, lookup, search } from './api.ts';
-import type { Coverage, NftItem, SearchMode, SearchQuery, SearchResponse } from '../shared/types.ts';
+import { fetchAttrs, fetchNft, fetchRecent, lookup, search } from './api.ts';
+import type { Coverage, NftItem, RecentFilters, SearchMode, SearchQuery, SearchResponse } from '../shared/types.ts';
 
 export type ResultsRequest =
   | { kind: 'search'; query: SearchQuery }
-  | { kind: 'recent' }
+  | { kind: 'recent'; filters: RecentFilters }
   | { kind: 'lookup'; text: string };
 
 export interface ResultsState {
@@ -14,6 +14,8 @@ export interface ResultsState {
   mode: SearchMode | null;
   notes: string[];
   coverage: Coverage | null;
+  /** "Just upgraded" feed: numbers per gift. */
+  counts: Record<string, number> | null;
   loading: boolean;
   loadingMore: boolean;
   error: boolean;
@@ -31,7 +33,7 @@ export interface ResultsState {
 const slugKey = (i: NftItem) => i.slug.toLowerCase();
 
 function run(req: ResultsRequest, cursor: string | null, signal: AbortSignal): Promise<SearchResponse> {
-  if (req.kind === 'recent') return fetchRecent(cursor, signal);
+  if (req.kind === 'recent') return fetchRecent(req.filters, cursor, signal);
   if (req.kind === 'lookup') return lookup(req.text, signal);
   return search(req.query, cursor, signal);
 }
@@ -47,6 +49,27 @@ async function fillMissing(items: NftItem[], signal: AbortSignal, setItems: (fn:
     const slug = it.slug.toLowerCase();
     setItems((prev) => prev.map((p) => (p.slug.toLowerCase() === slug ? { ...p, ...full } : p)));
   }
+}
+
+// The feed: the scheduled job recognises most numbers, the newest ones are read
+// here a few at a time, as they are shown.
+async function fillAttrs(items: NftItem[], signal: AbortSignal, setItems: (fn: (prev: NftItem[]) => NftItem[]) => void) {
+  const todo = items.filter((i) => !i.model);
+  let next = 0;
+  const worker = async () => {
+    while (next < todo.length && !signal.aborted) {
+      const it = todo[next++];
+      const full = await fetchAttrs(it.slug, signal).catch(() => null);
+      if (signal.aborted) return;
+      const slug = it.slug.toLowerCase();
+      // fetchedAt marks a number that was read but not recognised.
+      const patch: Partial<NftItem> = full?.model
+        ? { model: full.model, backdrop: full.backdrop, symbol: full.symbol, crafted: full.crafted }
+        : { backdrop: full?.backdrop ?? null, fetchedAt: Date.now() };
+      setItems((prev) => prev.map((p) => (p.slug.toLowerCase() === slug ? { ...p, ...patch } : p)));
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
 }
 
 /**
@@ -86,6 +109,7 @@ export function useResults(req: ResultsRequest, liveMs = 0): ResultsState {
         setNext(res.next);
         setMeta(res);
         if (req.kind === 'lookup') void fillMissing(res.items, c.signal, setItems);
+        if (req.kind === 'recent') void fillAttrs(res.items, c.signal, setItems);
       })
       .catch((e: unknown) => {
         if (!c.signal.aborted && (e as Error).name !== 'AbortError') setError(true);
@@ -103,12 +127,15 @@ export function useResults(req: ResultsRequest, liveMs = 0): ResultsState {
     run(req, next, c.signal)
       .then((res) => {
         if (c.signal.aborted) return;
+        const seen = new Set(shown.current.items.map(slugKey));
+        const added = res.items.filter((i) => !seen.has(slugKey(i)));
         setItems((prev) => {
-          const seen = new Set(prev.map((i) => i.slug.toLowerCase()));
-          return [...prev, ...res.items.filter((i) => !seen.has(i.slug.toLowerCase()))];
+          const have = new Set(prev.map(slugKey));
+          return [...prev, ...added.filter((i) => !have.has(slugKey(i)))];
         });
         setNext(res.next);
         setMeta((m) => ({ ...res, total: res.total ?? m?.total ?? null }));
+        if (req.kind === 'recent') void fillAttrs(added, c.signal, setItems);
       })
       .catch(() => !c.signal.aborted && setError(true))
       .finally(() => !c.signal.aborted && setLoadingMore(false));
@@ -155,7 +182,9 @@ export function useResults(req: ResultsRequest, liveMs = 0): ResultsState {
       const keys = new Set(pending.map(slugKey));
       return [...pending, ...prev.filter((i) => !keys.has(slugKey(i)))];
     });
-  }, []);
+    if (req.kind === 'recent' && ctrl.current) void fillAttrs(pending, ctrl.current.signal, setItems);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
 
   return {
     items,
@@ -164,6 +193,7 @@ export function useResults(req: ResultsRequest, liveMs = 0): ResultsState {
     mode: meta?.mode ?? null,
     notes: meta?.notes ?? [],
     coverage: meta?.coverage ?? null,
+    counts: meta?.counts ?? null,
     loading,
     loadingMore,
     error,

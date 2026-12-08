@@ -87,7 +87,12 @@ const server = createServer(async (req, res) => {
 
     if (path === '/api/meta') return send(res, req, 200, await getMeta(), 'public, max-age=30');
     if (path === '/api/search') return send(res, req, 200, await search(parseQuery(url.searchParams)));
-    if (path === '/api/recent') return send(res, req, 200, await recent(url.searchParams.get('cursor') ?? undefined));
+    if (path === '/api/recent') {
+      const p = url.searchParams;
+      const get = (k: string) => p.get(k) || undefined;
+      const filters = { gift: get('gift'), model: get('model'), backdrop: get('backdrop'), symbol: get('symbol') };
+      return send(res, req, 200, await recent(p.get('cursor') ?? undefined, filters));
+    }
     if (path === '/api/lookup') {
       const text = req.method === 'POST' ? await readBody(req) : (url.searchParams.get('q') ?? '');
       return send(res, req, 200, await lookup(text.slice(0, 20000)));

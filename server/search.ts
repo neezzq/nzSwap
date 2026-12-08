@@ -22,6 +22,7 @@ import {
   type Market,
   type NftItem,
   type OwnerKind,
+  type RecentFilters,
   type SearchQuery,
   type SearchResponse,
   type SortKey,
@@ -515,27 +516,45 @@ async function searchMarket(q: SearchQuery): Promise<SearchResponse> {
 
 // ---------------------------------------------------------------- recent, lookup, single
 
-export async function recent(cursor: string | undefined): Promise<SearchResponse> {
+export async function recent(cursor: string | undefined, f: RecentFilters = {}): Promise<SearchResponse> {
   await refreshCrafted();
   const offset = decodeCursor<{ o: number }>(cursor)?.o ?? 0;
+  const where: string[] = [];
+  const args: string[] = [];
+  const cond = (sql: string, value: string | undefined) => {
+    if (!value) return;
+    where.push(sql);
+    args.push(value);
+  };
+  cond('u.gift = ?', f.gift);
+  cond('n.model = ?', f.model);
+  cond('n.backdrop = ?', f.backdrop);
+  cond('n.symbol = ?', f.symbol);
+  const from = `FROM upgrades u LEFT JOIN nfts n ON n.slug = u.slug ${where.length ? `WHERE ${where.join(' AND ')}` : ''}`;
   const rows = db
-    .prepare('SELECT gift, num FROM upgrades ORDER BY seen_at DESC, num DESC LIMIT ? OFFSET ?')
-    .all(PAGE_SIZE + 1, offset) as unknown as { gift: string; num: number }[];
-  const total = (db.prepare('SELECT COUNT(*) AS c FROM upgrades').get() as { c: number }).c;
+    .prepare(`SELECT u.gift, u.num, u.seen_at ${from} ORDER BY u.seen_at DESC, u.num DESC LIMIT ? OFFSET ?`)
+    .all(...args, PAGE_SIZE + 1, offset) as unknown as { gift: string; num: number; seen_at: number }[];
+  const total = (db.prepare(`SELECT COUNT(*) AS c ${from}`).get(...args) as { c: number }).c;
+  const counts = Object.fromEntries(
+    (db.prepare('SELECT gift, COUNT(*) AS c FROM upgrades GROUP BY gift').all() as unknown as { gift: string; c: number }[]).map(
+      (r) => [r.gift, r.c],
+    ),
+  );
   const catalog = await getCatalog();
   const byName = new Map(catalog.map((g) => [g.name, g]));
-  const pairs = rows
-    .slice(0, PAGE_SIZE)
-    .map((r) => ({ g: byName.get(r.gift)!, n: r.num }))
-    .filter((p) => p.g);
-  const items = await loadPairs(pairs);
-  const notes = total === 0 ? ['note.recentWarmup'] : [];
+  const page = rows.slice(0, PAGE_SIZE).filter((r) => byName.has(r.gift));
+  const items = await loadPairs(page.map((r) => ({ g: byName.get(r.gift)!, n: r.num })));
+  items.forEach((it, i) => (it.seenAt = page[i].seen_at));
+  // Attribute filters only see numbers whose attributes are already known.
+  const notes = total === 0 && !where.length ? ['note.recentWarmup'] : f.model || f.backdrop || f.symbol ? ['note.recentPartial'] : [];
   return {
     items,
     total,
+    totalApprox: !!(f.model || f.backdrop || f.symbol),
     next: rows.length > PAGE_SIZE ? encodeCursor({ o: offset + PAGE_SIZE }) : null,
     mode: 'recent',
     notes,
+    counts,
   };
 }
 

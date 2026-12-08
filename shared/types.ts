@@ -52,6 +52,10 @@ export interface NftItem {
   /** True when t.me said this number does not exist (yet). */
   missing?: boolean;
   fetchedAt?: number;
+  /** "Just upgraded" feed: when the scanner saw this number appear (ms). */
+  seenAt?: number;
+  /** seenAt is an estimate: the number appeared somewhere between two scans. */
+  seenApprox?: boolean;
 }
 
 export type SearchMode = 'enumerate' | 'index' | 'market' | 'lookup' | 'recent';
@@ -71,6 +75,16 @@ export interface SearchResponse {
   coverage?: Coverage | null;
   /** i18n keys for notes the UI should show above the results. */
   notes?: string[];
+  /** "Just upgraded" feed: numbers per gift in the whole feed, before filters. */
+  counts?: Record<string, number>;
+}
+
+/** Filters of the "just upgraded" feed. */
+export interface RecentFilters {
+  gift?: string;
+  model?: string;
+  backdrop?: string;
+  symbol?: string;
 }
 
 export interface GiftMeta {

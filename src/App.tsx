@@ -6,6 +6,7 @@ import { PasteModal } from './components/PasteModal.tsx';
 import { NftModal } from './components/NftModal.tsx';
 import { SortMenu } from './components/SortMenu.tsx';
 import { type BackdropColors, NftCard, NftRow } from './components/NftCard.tsx';
+import { FeedCard, FeedHead } from './components/UpgradesFeed.tsx';
 import { IconArrowUp, IconClose, IconCopy, IconGear, IconGrid, IconList, IconSliders, IconTag, IconUpgrade } from './components/Icons.tsx';
 import { type CatalogBackdrop, fetchAllBackdrops, fetchMeta } from './api.ts';
 import { I18nContext, Rich, browserLang, makeI18n, type Key } from './i18n.tsx';
@@ -13,7 +14,7 @@ import { useSettings } from './settings.ts';
 import { type Filters, countExtra, emptyFilters, filtersFromUrl, filtersToUrl, toQuery } from './filters.ts';
 import { type ResultsRequest, useResults } from './useResults.ts';
 import { useMedia } from './useMedia.ts';
-import type { MetaResponse, NftItem, SortKey, SortOrder, Tab } from '../shared/types.ts';
+import type { MetaResponse, NftItem, RecentFilters, SortKey, SortOrder, Tab } from '../shared/types.ts';
 
 const DEFAULT_SORT: Record<Tab, [SortKey, SortOrder]> = { gifts: ['number', 'asc'], sales: ['date', 'desc'] };
 
@@ -43,7 +44,8 @@ export default function App() {
   );
   const [draft, setDraft] = useState<Filters>(fromUrl?.filters ?? emptyFilters);
   const [applied, setApplied] = useState<Filters>(fromUrl?.filters ?? emptyFilters);
-  const [view, setView] = useState<View>({ kind: 'search' });
+  const [view, setView] = useState<View>(() => (new URLSearchParams(location.search).get('view') === 'recent' ? { kind: 'recent' } : { kind: 'search' }));
+  const [feedFilters, setFeedFilters] = useState<RecentFilters>({});
 
   const [meta, setMeta] = useState<MetaResponse | null>(null);
   const [backdrops, setBackdrops] = useState<CatalogBackdrop[]>([]);
@@ -71,10 +73,10 @@ export default function App() {
 
   // ------------------------------------------------------------ results
   const request: ResultsRequest = useMemo(() => {
-    if (view.kind === 'recent') return { kind: 'recent' };
+    if (view.kind === 'recent') return { kind: 'recent', filters: feedFilters };
     if (view.kind === 'lookup') return { kind: 'lookup', text: view.text };
     return { kind: 'search', query: toQuery(applied, { tab, sort, order }) };
-  }, [view, applied, tab, sort, order]);
+  }, [view, applied, tab, sort, order, feedFilters]);
   // "Just listed": the sales tab, newest first (with any filters applied).
   const listedView = view.kind === 'search' && tab === 'sales' && sort === 'date' && order === 'desc';
   const results = useResults(request, listedView ? LIVE_LISTED_MS : view.kind === 'recent' ? LIVE_RECENT_MS : 0);
@@ -87,6 +89,7 @@ export default function App() {
   }, [fresh, showFresh]);
 
   useEffect(() => {
+    if (view.kind === 'recent') history.replaceState(null, '', '?view=recent');
     if (view.kind !== 'search') return;
     history.replaceState(null, '', filtersToUrl(applied, tab, sort, order));
   }, [applied, tab, sort, order, view.kind]);
@@ -153,6 +156,7 @@ export default function App() {
 
   const giftsByName = useMemo(() => new Map((meta?.gifts ?? []).map((g) => [g.name, g])), [meta]);
   const isSales = view.kind === 'search' && (tab === 'sales' || results.mode === 'market');
+  const isFeed = view.kind === 'recent';
   const activeFilters =
     [applied.gift, applied.model, applied.backdrop, applied.symbol, applied.num.trim()].filter(Boolean).length +
     countExtra(applied.extra);
@@ -160,10 +164,10 @@ export default function App() {
   // Re-render listing times ("2 min ago") every half minute.
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    if (!isSales) return;
+    if (!isSales && !isFeed) return;
     const id = setInterval(() => setTick((n) => n + 1), 30_000);
     return () => clearInterval(id);
-  }, [isSales]);
+  }, [isSales, isFeed]);
 
   // ------------------------------------------------------------ header text
   let found: string;
@@ -295,11 +299,11 @@ export default function App() {
               {!mobile && (
                 <>
                   <h2 className="found" aria-live="polite">
-                    {found}
+                    {isFeed ? '' : found}
                   </h2>
                   <div className="toolbar-end">
-                    {sortMenu}
-                    {viewToggle}
+                    {!isFeed && sortMenu}
+                    {!isFeed && viewToggle}
                     <button type="button" className="tool-button icon-only" aria-label={t('app.settings')} onClick={() => setModal('settings')}>
                       <IconGear size={18} />
                     </button>
@@ -307,7 +311,7 @@ export default function App() {
                 </>
               )}
               <div className="quick">
-                {mobile && (
+                {mobile && !isFeed && (
                   <button type="button" className={`chip ${activeFilters ? 'on' : ''}`} onClick={() => setPanelOpen(true)}>
                     <IconSliders size={16} />
                     {t('app.filters')}
@@ -327,7 +331,20 @@ export default function App() {
               </div>
             </div>
 
-            {mobile && (
+            {isFeed && (
+              <FeedHead
+                filters={feedFilters}
+                counts={results.counts}
+                backdrops={backdrops}
+                compact={mobile}
+                onChange={(f) => {
+                  setFeedFilters(f);
+                  window.scrollTo({ top: 0 });
+                }}
+              />
+            )}
+
+            {mobile && !isFeed && (
               <div className="results-head">
                 <h2 className="found" aria-live="polite">
                   {found}
@@ -373,6 +390,25 @@ export default function App() {
                   {t('error.retry')}
                 </button>
               </div>
+            ) : isFeed && results.loading ? (
+              <div className="feed-grid">
+                {Array.from({ length: 12 }, (_, i) => (
+                  <div key={i} className="feed-card skeleton" />
+                ))}
+              </div>
+            ) : isFeed && results.items.length > 0 ? (
+              <div className="feed-grid">
+                {results.items.map((item) => (
+                  <FeedCard
+                    key={item.slug}
+                    item={item}
+                    colors={colors}
+                    highlight={results.added.has(item.slug.toLowerCase())}
+                    tick={tick}
+                    onOpen={setOpenItem}
+                  />
+                ))}
+              </div>
             ) : results.loading ? (
               <div className={settings.view === 'grid' ? 'grid' : 'list'}>
                 {Array.from({ length: 18 }, (_, i) => (
@@ -381,7 +417,7 @@ export default function App() {
               </div>
             ) : results.items.length === 0 ? (
               <div className="empty">
-                <p>{t('found.none')}</p>
+                <p>{t(isFeed && (feedFilters.model || feedFilters.backdrop || feedFilters.symbol) ? 'feed.empty' : 'found.none')}</p>
               </div>
             ) : (
               <div className={settings.view === 'grid' ? 'grid' : 'list'}>

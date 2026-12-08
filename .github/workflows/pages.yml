@@ -26,7 +26,7 @@ jobs:
   publish:
     if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -42,7 +42,7 @@ jobs:
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
 
-      - name: Refresh data (issued counts, upgrades, Fragment lots)
+      - name: Refresh data (issued counts, upgrades and their attributes, Fragment lots)
         run: npm run snapshot
         env:
           OUT_DIR: dist/data
