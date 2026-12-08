@@ -11,10 +11,14 @@ export type Market = 'telegram' | 'portals' | 'tonnel' | 'mrkt' | 'getgems' | 'm
 export const ALL_MARKETS: Market[] = ['telegram', 'portals', 'tonnel', 'mrkt', 'getgems', 'marketapp', 'fragment'];
 /** Markets with a public data source, read without any key. */
 export const AVAILABLE_MARKETS: Market[] = ['portals', 'fragment'];
-/** Markets read through the Swift Gifts proxy (proxy/), once it has a key. */
-export const PROXY_MARKETS: Market[] = ['portals', 'tonnel', 'mrkt', 'getgems', 'marketapp', 'fragment'];
-/** Markets a user can pick; Telegram's own resale has no data source at all. */
-export const SELECTABLE_MARKETS: Market[] = ALL_MARKETS.filter((m) => m !== 'telegram');
+/**
+ * Markets read through our lots service (market/: Telegram resale over MTProto,
+ * on-chain lots from tonapi.io, Portals) once it is up. Tonnel and MRKT have no
+ * official open access, so they stay off.
+ */
+export const PROXY_MARKETS: Market[] = ['telegram', 'portals', 'getgems', 'marketapp', 'fragment'];
+/** Markets a user can pick. */
+export const SELECTABLE_MARKETS: Market[] = [...ALL_MARKETS];
 
 export interface Attr {
   name: string;

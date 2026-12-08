@@ -1,0 +1,23 @@
+{
+  "name": "nzswap-market",
+  "private": true,
+  "version": "0.1.0",
+  "description": "nzSwap lots service: Telegram resale (MTProto), on-chain lots (tonapi.io), Portals.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/main.ts",
+    "tg:login": "node --disable-warning=ExperimentalWarning src/login.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@mtcute/node": "^0.32.9",
+    "long": "^5.3.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}

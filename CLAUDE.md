@@ -11,6 +11,8 @@
   `/api/lookup`, `/api/nft/:slug`. Запуск: `npm run build && npm start` (порт `PORT`, по умолчанию 8787).
 - `shared/` — общие типы и код (`types.ts`, `lottie.ts` — распознавание модели/символа по анимации).
 - `scripts/snapshot.ts` — данные для Pages (`data/*.json`), запускается в `.github/workflows/pages.yml`.
+- `market/` — свой сервис лотов (Docker): маркет Telegram через MTProto, блокчейн через tonapi.io, Portals;
+  контракт как у `proxy/worker.js`. Подробности — `market/README.md`.
 - `proxy/` — Cloudflare Worker `nzswap-proxy` (https://nzswap-proxy.neezzyqqe.workers.dev) для партнёрского
   API Swift Gifts. Ключа нет (API платный), сайт без него показывает Portals и Fragment.
 

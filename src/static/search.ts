@@ -389,8 +389,11 @@ interface ProxyCursor {
   pp: number;
 }
 
-/** Markets the listing-actions feed covers well; on-chain venues come along when the API names them. */
-const FEED_MARKETS: Market[] = ['portals', 'tonnel', 'mrkt'];
+/**
+ * Markets the listing feed covers: Portals with exact listing times; Telegram and
+ * on-chain markets with the time the service first saw the lot.
+ */
+const FEED_MARKETS: Market[] = ['telegram', 'portals', 'getgems', 'marketapp', 'fragment'];
 const ACTIONS_LAST_PAGE = 35;
 
 function aggregatorSort(q: SearchQuery): AggregatorSort {
@@ -419,8 +422,7 @@ async function searchProxy(
   const notes: string[] = [];
   const [a, b] = parseRange(q.num);
   const cur = decodeCursor<ProxyCursor>(q.cursor);
-  // "Just listed": the merged listing feed is newest-first on every market it
-  // covers, where the aggregator can order by listing time only on Portals and Tonnel.
+  // "Just listed": the listing feed is newest-first on every market it covers.
   const feed = q.sort === 'date' && !q.num && !q.stale && wanted.some((m) => FEED_MARKETS.includes(m));
   const mode: ProxyCursor['x'] = cur?.x ?? (feed ? 'l' : 'a');
   let page = cur?.pp ?? 0;

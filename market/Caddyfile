@@ -1,0 +1,5 @@
+# HTTPS in front of the lots service. The host comes from SITE_HOST in .env.
+{$SITE_HOST} {
+	encode gzip
+	reverse_proxy market:8790
+}

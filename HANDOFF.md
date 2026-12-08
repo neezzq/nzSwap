@@ -32,6 +32,18 @@
 
 **Не подключать:** Tonnel и MRKT через их внутренние API (см. `CLAUDE.md`), приватный API Fragment.
 
+## Сделано на сервере (2026-12-08)
+
+- Сервер: Ubuntu 26.04, 1 ядро, 2 ГБ, IP 77.221.156.181, своего домена нет. Поставлены `nodejs` 22.22 и Docker 29
+  из пакетов Ubuntu. В `nodejs` из Ubuntu нет запуска TypeScript — сервис работает в Docker (образ `node:22`).
+- Сервис написан: `market/` (см. `market/README.md`), mtcute вместо GramJS (в GramJS нет `getResaleStarGifts`).
+  Запущен: `cd market && docker compose up -d --build`, слушает `127.0.0.1:8790`.
+- Portals отдаёт не больше 50 лотов за запрос; tonapi без ключа — не больше 100 и ~1 запрос/с.
+- Сайт: Telegram добавлен в `PROXY_MARKETS`, `providerMarket()`, ленту «Только что выставлены»; Tonnel и MRKT
+  убраны из `PROXY_MARKETS` (сервис их не отдаёт). `VITE_PROXY_URL` ещё не указан — ждёт HTTPS-адреса.
+- Осталось: `.env` с `TG_API_ID`/`TG_API_HASH` и вход в Telegram (пользователь), HTTPS (туннель), адрес в
+  `pages.yml`, пуш (на сервере нет доступа к GitHub), проверка вживую.
+
 ## Что сделать на сервере
 
 1. Проверить сервер: ОС, Node ≥ 22.13, Docker, свободные порты, есть ли домен.

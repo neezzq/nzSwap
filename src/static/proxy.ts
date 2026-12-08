@@ -1,6 +1,7 @@
-// Lots from Tonnel, MRKT, Getgems, MarketApp, Portals and Fragment, read through
-// our Cloudflare Worker (proxy/), which holds the Swift Gifts partner key. When
-// the Worker has no key or fails, the static search keeps to the public sources.
+// Lots from Telegram's resale market, Portals, Getgems, MarketApp and Fragment,
+// read through our lots service (market/; the Cloudflare Worker in proxy/ speaks
+// the same contract). When the service is not ready or fails, the static search
+// keeps to the public sources.
 
 import { PROXY_URL } from '../env.ts';
 import { findGift, giftSlug } from './sources.ts';
@@ -23,7 +24,7 @@ let readyAt = 0;
 const READY_TTL = 5 * 60_000;
 const KEY_ERRORS = new Set(['key_missing', 'key_inactive', 'key_rejected']);
 
-/** True when the Worker answers and has a key. Asked at most every 5 minutes. */
+/** True when the service answers and is ready (`key`). Asked at most every 5 minutes. */
 export function proxyReady(): Promise<boolean> {
   if (!PROXY_URL) return Promise.resolve(false);
   if (!ready || Date.now() - readyAt > READY_TTL) {
@@ -147,7 +148,7 @@ export interface ActionsQuery {
 }
 
 /**
- * Latest market actions (MRKT, Portals, Tonnel and on-chain), newest first.
+ * Latest listings, newest first.
  * Leave limit out when paging: it caps each merged page, so the events past the
  * cap would never be served.
  */
@@ -157,6 +158,7 @@ export const actions = (q: ActionsQuery, page: number, limit?: number) =>
 // ---------------------------------------------------------------- items
 
 const PROVIDERS: Record<string, Market> = {
+  telegram: 'telegram',
   portals: 'portals',
   portal: 'portals',
   tonnel: 'tonnel',

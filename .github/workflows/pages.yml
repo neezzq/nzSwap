@@ -41,6 +41,7 @@ jobs:
         run: npm run build:static
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_PROXY_URL: https://77-221-156-181.sslip.io
 
       - name: Refresh data (issued counts, upgrades and their attributes, Fragment lots)
         run: npm run snapshot

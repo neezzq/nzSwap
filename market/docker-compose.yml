@@ -1,0 +1,57 @@
+# Lots service, and optionally a Cloudflare Tunnel that gives it an HTTPS address.
+#   docker compose up -d --build                      service only (http://127.0.0.1:8790)
+#   docker compose --profile tunnel up -d --build     service + tunnel (TUNNEL_TOKEN in .env)
+#   docker compose run --rm market npm run tg:login   sign in to Telegram (interactive)
+#   docker compose --profile https up -d              service + Caddy with Let's Encrypt (SITE_HOST in .env)
+
+services:
+  market:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - market-data:/data
+    ports:
+      - "127.0.0.1:8790:8790"
+    restart: unless-stopped
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
+    depends_on: [market]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  caddy:
+    image: caddy:2
+    profiles: [https]
+    environment:
+      - SITE_HOST=${SITE_HOST:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on: [market]
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  market-data:
+  caddy-data:
+  caddy-config:
