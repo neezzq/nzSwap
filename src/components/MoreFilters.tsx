@@ -22,11 +22,21 @@ import {
 import { useI18n, type Key } from '../i18n.tsx';
 import { STATIC } from '../env.ts';
 import type { ExtraFilters } from '../filters.ts';
-import { ALL_MARKETS, AVAILABLE_MARKETS, type Currency, type Market, type OwnerKind, type Rates } from '../../shared/types.ts';
+import {
+  ALL_MARKETS,
+  AVAILABLE_MARKETS,
+  SELECTABLE_MARKETS,
+  type Currency,
+  type Market,
+  type OwnerKind,
+  type Rates,
+} from '../../shared/types.ts';
 
 interface Props {
   value: ExtraFilters;
   rates: Rates | null;
+  /** Markets the site can read right now (more once the proxy has a key). */
+  available?: Market[];
   onApply: (v: ExtraFilters) => void;
   onClose: () => void;
 }
@@ -114,12 +124,12 @@ function Chips<T extends string>({
   );
 }
 
-export function MoreFilters({ value, rates, onApply, onClose }: Props) {
+export function MoreFilters({ value, rates, available = AVAILABLE_MARKETS, onApply, onClose }: Props) {
   const { t, fmt } = useI18n();
   const [d, setD] = useState<ExtraFilters>(value);
   const set = <K extends keyof ExtraFilters>(k: K, v: ExtraFilters[K]) => setD((x) => ({ ...x, [k]: v }));
 
-  const markets = d.markets.filter((m) => AVAILABLE_MARKETS.includes(m));
+  const markets = d.markets.filter((m) => available.includes(m));
   const exampleStars = rates?.tonUsd ? Math.round((100 * rates.tonUsd) / rates.starUsd) : 10000;
   const exampleUsdt = rates?.tonUsd ? Math.round(100 * rates.tonUsd) : 100;
   const unit = CURRENCIES.find((c) => c.id === d.priceCurrency)!.label;
@@ -148,13 +158,13 @@ export function MoreFilters({ value, rates, onApply, onClose }: Props) {
               {keepOneLink(
                 markets.length,
                 () => set('markets', markets.slice(0, 1)),
-                () => set('markets', [...AVAILABLE_MARKETS]),
+                () => set('markets', [...SELECTABLE_MARKETS]),
               )}
             </div>
             <Chips<Market>
               options={ALL_MARKETS.map((m) => ({ id: m, label: marketLabel(m), icon: <MarketIcon market={m} size={20} /> }))}
               selected={markets}
-              disabledIds={ALL_MARKETS.filter((m) => !AVAILABLE_MARKETS.includes(m))}
+              disabledIds={ALL_MARKETS.filter((m) => !available.includes(m))}
               disabledTitle={t('more.marketUnavailable')}
               onChange={(v) => set('markets', v)}
             />

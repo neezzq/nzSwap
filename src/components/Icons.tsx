@@ -204,12 +204,14 @@ export const StarIcon = ({ size = 16, ...rest }: P) => (
   </svg>
 );
 
-const MARKET_STYLE: Record<Market, { bg: string; fg: string; label: string }> = {
+/** mark: the letters on the badge, when the label's first letter is taken. */
+const MARKET_STYLE: Record<Market, { bg: string; fg: string; label: string; mark?: string }> = {
   telegram: { bg: '#2aabee', fg: '#fff', label: 'Telegram' },
   portals: { bg: '#15171c', fg: '#e8e8e8', label: 'Portals' },
   tonnel: { bg: '#1e2a12', fg: '#c6e36b', label: 'Tonnel' },
   getgems: { bg: '#2f63ff', fg: '#fff', label: 'Getgems' },
   mrkt: { bg: '#ffd21f', fg: '#111', label: 'MRKT' },
+  marketapp: { bg: '#7b5cff', fg: '#fff', label: 'MarketApp', mark: 'MA' },
   fragment: { bg: '#1c93e3', fg: '#fff', label: 'Fragment' },
 };
 
@@ -229,11 +231,11 @@ export function MarketIcon({ market, size = 18 }: { market: Market; size?: numbe
   return (
     <span
       className="market-icon"
-      style={{ width: size, height: size, background: s.bg, color: s.fg, fontSize: size * 0.55 }}
+      style={{ width: size, height: size, background: s.bg, color: s.fg, fontSize: size * (s.mark ? 0.4 : 0.55) }}
       aria-label={s.label}
       title={s.label}
     >
-      {s.label[0]}
+      {s.mark ?? s.label[0]}
     </span>
   );
 }

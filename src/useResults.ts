@@ -32,6 +32,10 @@ export interface ResultsState {
 
 const slugKey = (i: NftItem) => i.slug.toLowerCase();
 
+/** Items whose model, backdrop and symbol are read from the NFT itself: the whole upgrades feed, and lots that came without them. */
+const needAttrs = (req: ResultsRequest, items: NftItem[]) =>
+  req.kind === 'recent' ? items : req.kind === 'search' ? items.filter((i) => i.listing && !i.model) : [];
+
 function run(req: ResultsRequest, cursor: string | null, signal: AbortSignal): Promise<SearchResponse> {
   if (req.kind === 'recent') return fetchRecent(req.filters, cursor, signal);
   if (req.kind === 'lookup') return lookup(req.text, signal);
@@ -51,8 +55,8 @@ async function fillMissing(items: NftItem[], signal: AbortSignal, setItems: (fn:
   }
 }
 
-// The feed: the scheduled job recognises most numbers, the newest ones are read
-// here a few at a time, as they are shown.
+// The upgrades feed (the scheduled job recognises most numbers, the newest ones
+// are read here) and lots that came without attributes: a few at a time, as shown.
 async function fillAttrs(items: NftItem[], signal: AbortSignal, setItems: (fn: (prev: NftItem[]) => NftItem[]) => void) {
   const todo = items.filter((i) => !i.model);
   let next = 0;
@@ -109,7 +113,7 @@ export function useResults(req: ResultsRequest, liveMs = 0): ResultsState {
         setNext(res.next);
         setMeta(res);
         if (req.kind === 'lookup') void fillMissing(res.items, c.signal, setItems);
-        if (req.kind === 'recent') void fillAttrs(res.items, c.signal, setItems);
+        void fillAttrs(needAttrs(req, res.items), c.signal, setItems);
       })
       .catch((e: unknown) => {
         if (!c.signal.aborted && (e as Error).name !== 'AbortError') setError(true);
@@ -135,7 +139,7 @@ export function useResults(req: ResultsRequest, liveMs = 0): ResultsState {
         });
         setNext(res.next);
         setMeta((m) => ({ ...res, total: res.total ?? m?.total ?? null }));
-        if (req.kind === 'recent') void fillAttrs(added, c.signal, setItems);
+        void fillAttrs(needAttrs(req, added), c.signal, setItems);
       })
       .catch(() => !c.signal.aborted && setError(true))
       .finally(() => !c.signal.aborted && setLoadingMore(false));
@@ -182,7 +186,7 @@ export function useResults(req: ResultsRequest, liveMs = 0): ResultsState {
       const keys = new Set(pending.map(slugKey));
       return [...pending, ...prev.filter((i) => !keys.has(slugKey(i)))];
     });
-    if (req.kind === 'recent' && ctrl.current) void fillAttrs(pending, ctrl.current.signal, setItems);
+    if (ctrl.current) void fillAttrs(needAttrs(req, pending), ctrl.current.signal, setItems);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 

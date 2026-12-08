@@ -1,0 +1,9 @@
+# Cloudflare Worker that keeps the Swift Gifts key out of the browser.
+# Deploy: npx wrangler deploy (from this folder)
+# Key:    npx wrangler secret put SWIFTGIFTS_KEY
+#         or in the dashboard: Workers & Pages -> nzswap-proxy -> Settings -> Variables and Secrets
+# Origins: set ALLOWED_ORIGINS (comma-separated) to change which sites may call it.
+name = "nzswap-proxy"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+workers_dev = true

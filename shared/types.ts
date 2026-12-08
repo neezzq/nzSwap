@@ -7,10 +7,14 @@ export type Currency = 'TON' | 'USDT' | 'STARS';
 export type OwnerKind = 'account' | 'hidden' | 'blockchain';
 
 /** Markets shown in the UI. Only some have a public data source. */
-export type Market = 'telegram' | 'portals' | 'tonnel' | 'getgems' | 'mrkt' | 'fragment';
-export const ALL_MARKETS: Market[] = ['telegram', 'portals', 'tonnel', 'getgems', 'mrkt', 'fragment'];
-/** Markets this server can actually read listings from. */
+export type Market = 'telegram' | 'portals' | 'tonnel' | 'mrkt' | 'getgems' | 'marketapp' | 'fragment';
+export const ALL_MARKETS: Market[] = ['telegram', 'portals', 'tonnel', 'mrkt', 'getgems', 'marketapp', 'fragment'];
+/** Markets with a public data source, read without any key. */
 export const AVAILABLE_MARKETS: Market[] = ['portals', 'fragment'];
+/** Markets read through the Swift Gifts proxy (proxy/), once it has a key. */
+export const PROXY_MARKETS: Market[] = ['portals', 'tonnel', 'mrkt', 'getgems', 'marketapp', 'fragment'];
+/** Markets a user can pick; Telegram's own resale has no data source at all. */
+export const SELECTABLE_MARKETS: Market[] = ALL_MARKETS.filter((m) => m !== 'telegram');
 
 export interface Attr {
   name: string;

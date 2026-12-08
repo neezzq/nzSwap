@@ -1,4 +1,4 @@
-import { AVAILABLE_MARKETS, type Currency, type Market, type OwnerKind, type SearchQuery } from '../shared/types.ts';
+import { SELECTABLE_MARKETS, type Currency, type Market, type OwnerKind, type SearchQuery } from '../shared/types.ts';
 import { STATIC } from './env.ts';
 
 /** Everything the "More filters" sheet edits. */
@@ -34,7 +34,7 @@ export interface Filters {
 
 export const defaultExtra: ExtraFilters = {
   forSale: false,
-  markets: [...AVAILABLE_MARKETS],
+  markets: [...SELECTABLE_MARKETS],
   price: false,
   priceCurrency: 'TON',
   priceMin: '',
@@ -69,6 +69,9 @@ export function countExtra(e: ExtraFilters): number {
   return [e.forSale, e.price, e.pay, e.crafted, e.mono, e.stale, ...needsServer(e)].filter(Boolean).length;
 }
 
+/** True when every market a user can pick is picked: then the query names none. */
+const allMarkets = (ms: Market[]) => SELECTABLE_MARKETS.every((m) => ms.includes(m));
+
 const toNum = (s: string) => {
   const n = Number(s.replace(',', '.').replace(/\s/g, ''));
   return s.trim() && Number.isFinite(n) ? n : undefined;
@@ -85,7 +88,7 @@ export function toQuery(f: Filters, base: Pick<SearchQuery, 'tab' | 'sort' | 'or
     symbol: f.symbol ?? undefined,
     num: f.num.trim() || undefined,
     forSale: e.forSale || undefined,
-    markets: e.forSale || base.tab === 'sales' ? e.markets : undefined,
+    markets: (e.forSale || base.tab === 'sales') && !allMarkets(e.markets) ? e.markets : undefined,
     priceMin: e.price ? toNum(e.priceMin) : undefined,
     priceMax: e.price ? toNum(e.priceMax) : undefined,
     priceCurrency: e.price ? e.priceCurrency : undefined,

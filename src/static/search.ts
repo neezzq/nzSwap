@@ -1,7 +1,9 @@
 // Search for the static build, run in the browser. Same contract as the
 // server's /api endpoints (see server/search.ts), with what public sources allow:
 //  - enumerate: numbers 1..issued in every collection (counts from the snapshot);
-//  - market: Portals lots live, Fragment lots from the snapshot;
+//  - market: through our proxy (proxy/) when it has a key: Portals, Tonnel,
+//    MRKT, Getgems, MarketApp and Fragment lots; otherwise Portals lots live and
+//    Fragment lots from the snapshot;
 //  - attribute filters on the Gifts tab: gifts held on Portals (listed or not),
 //    since there is no index of every NFT without a server.
 
@@ -29,13 +31,17 @@ import {
   withAttrs,
 } from './sources.ts';
 import { decodeCursor, encodeCursor } from './net.ts';
+import { type AggregatorSort, ProxyError, actions, aggregator, proxyReady, toNftItem } from './proxy.ts';
 import { backdropMatch } from '../../shared/colors.ts';
 import type { UpgradeRange } from '../../shared/snapshot.ts';
 import {
   ALL_MARKETS,
   AVAILABLE_MARKETS,
   PAGE_SIZE,
+  PROXY_MARKETS,
+  SELECTABLE_MARKETS,
   type GiftMeta,
+  type Market,
   type MetaResponse,
   type NftItem,
   type RecentFilters,
@@ -66,7 +72,13 @@ const bare = (g: GiftInfo, n: number): NftItem => ({
 // ---------------------------------------------------------------- meta
 
 export async function fetchMeta(): Promise<MetaResponse> {
-  const [gifts, rates, portals] = await Promise.all([getCatalog(), getRates(), getPortalsCollections().catch(() => null)]);
+  const [gifts, rates, portals, proxy] = await Promise.all([
+    getCatalog(),
+    getRates(),
+    getPortalsCollections().catch(() => null),
+    proxyReady(),
+  ]);
+  const available = proxy ? PROXY_MARKETS : AVAILABLE_MARKETS;
   const out: GiftMeta[] = gifts.map((g) => {
     const p = portals?.get(g.name);
     return { ...g, floorTon: p?.floor_price != null ? Number(p.floor_price) : null, listed: p?.listed_count ?? null };
@@ -76,7 +88,7 @@ export async function fetchMeta(): Promise<MetaResponse> {
     totalIssued: gifts.reduce((s, g) => s + (g.issued ?? 0), 0),
     listedTotal: portals ? [...portals.values()].reduce((s, c) => s + (c.listed_count ?? 0), 0) : null,
     rates,
-    markets: ALL_MARKETS.map((id) => ({ id, available: AVAILABLE_MARKETS.includes(id) })),
+    markets: ALL_MARKETS.map((id) => ({ id, available: available.includes(id) })),
     updatedAt: Date.now(),
   };
 }
@@ -210,8 +222,6 @@ async function searchMarket(q: SearchQuery, status: 'listed' | 'any'): Promise<S
   const notes: string[] = [];
   if (status === 'any') notes.push('note.staticAttrs');
   const forSale = status === 'listed';
-  const markets = forSale ? (q.markets ?? AVAILABLE_MARKETS).filter((m) => AVAILABLE_MARKETS.includes(m)) : ['portals'];
-  if (forSale && q.markets?.some((m) => !AVAILABLE_MARKETS.includes(m))) notes.push('note.marketsUnavailable');
   if (forSale && q.payCurrencies && !q.payCurrencies.includes('TON')) {
     return { items: [], total: 0, next: null, mode: 'market', notes: ['note.onlyTon'] };
   }
@@ -219,6 +229,24 @@ async function searchMarket(q: SearchQuery, status: 'listed' | 'any'): Promise<S
   const [rates, crafted] = await Promise.all([getRates(), getCrafted().catch(() => new Map<string, Set<string>>())]);
   const minTon = q.priceMin != null ? toTon(q.priceMin, q.priceCurrency ?? 'TON', rates) : null;
   const maxTon = q.priceMax != null ? toTon(q.priceMax, q.priceCurrency ?? 'TON', rates) : null;
+
+  // Lots on sale: every market through the proxy when it works.
+  const proxyCursor = decodeCursor<ProxyCursor>(q.cursor);
+  if (forSale) {
+    const wanted = (q.markets ?? SELECTABLE_MARKETS).filter((m) => PROXY_MARKETS.includes(m));
+    if (proxyCursor?.x || (wanted.length && (await proxyReady()))) {
+      try {
+        return await searchProxy(q, wanted, minTon, maxTon, crafted);
+      } catch (e) {
+        // A later page cannot switch sources halfway: report the error instead.
+        if (proxyCursor?.x) throw e;
+        notes.push(e instanceof ProxyError && e.code === 'rate_limited' ? 'note.proxyBusy' : 'note.proxyFailed');
+      }
+    }
+  }
+
+  const markets = forSale ? (q.markets ?? SELECTABLE_MARKETS).filter((m) => AVAILABLE_MARKETS.includes(m)) : ['portals'];
+  if (forSale && q.markets?.some((m) => !AVAILABLE_MARKETS.includes(m))) notes.push('note.marketsUnavailable');
   const [a, b] = parseRange(q.num);
   const sort = q.sort;
   const desc = q.order === 'desc';
@@ -351,6 +379,138 @@ async function searchMarket(q: SearchQuery, status: 'listed' | 'any'): Promise<S
     }
   }
   return { items: page, total, totalApprox: total == null, next, mode: 'market', notes };
+}
+
+// ---------------------------------------------------------------- market, through the proxy
+
+interface ProxyCursor {
+  /** "a": aggregator pages of lots; "l": listing actions, newest first. */
+  x: 'a' | 'l';
+  pp: number;
+}
+
+/** Markets the listing-actions feed covers well; on-chain venues come along when the API names them. */
+const FEED_MARKETS: Market[] = ['portals', 'tonnel', 'mrkt'];
+const ACTIONS_LAST_PAGE = 35;
+
+function aggregatorSort(q: SearchQuery): AggregatorSort {
+  const desc = q.order === 'desc';
+  switch (q.sort) {
+    case 'price':
+      return desc ? 'price desc' : 'price asc';
+    case 'number':
+      return desc ? 'external_collection_number desc' : 'external_collection_number asc';
+    case 'name':
+      return desc ? 'name desc' : 'name asc';
+    case 'score':
+      return desc ? 'model_rarity asc' : 'model_rarity desc';
+    default:
+      return 'listed_at desc';
+  }
+}
+
+async function searchProxy(
+  q: SearchQuery,
+  wanted: Market[],
+  minTon: number | null,
+  maxTon: number | null,
+  crafted: Map<string, Set<string>>,
+): Promise<SearchResponse> {
+  const notes: string[] = [];
+  const [a, b] = parseRange(q.num);
+  const cur = decodeCursor<ProxyCursor>(q.cursor);
+  // "Just listed": the merged listing feed is newest-first on every market it
+  // covers, where the aggregator can order by listing time only on Portals and Tonnel.
+  const feed = q.sort === 'date' && !q.num && !q.stale && wanted.some((m) => FEED_MARKETS.includes(m));
+  const mode: ProxyCursor['x'] = cur?.x ?? (feed ? 'l' : 'a');
+  let page = cur?.pp ?? 0;
+
+  const passes = (it: NftItem) => {
+    const l = it.listing!;
+    if (!wanted.includes(l.market)) return false;
+    if (it.num < a || it.num > b) return false;
+    if (minTon != null && l.priceTon < minTon) return false;
+    if (maxTon != null && l.priceTon > maxTon) return false;
+    if (q.crafted && !it.crafted) return false;
+    if (q.stale && (!l.listedAt || Date.now() - Date.parse(l.listedAt) < STALE_MS)) return false;
+    return true;
+  };
+
+  const out: NftItem[] = [];
+  const seen = new Set<string>();
+  let more = true;
+  let total: number | null = null;
+  let partial = false;
+  for (let scans = 0; more && out.length < PAGE_SIZE && scans < 3; scans++) {
+    let raw;
+    if (mode === 'l') {
+      const res = await actions(
+        {
+          type: 'listing',
+          collection: q.gift,
+          model: q.model,
+          backdrop: q.backdrop,
+          symbol: q.symbol,
+          min_price: minTon ?? undefined,
+          max_price: maxTon ?? undefined,
+        },
+        page,
+      );
+      raw = res.items;
+      more = raw.length > 0 && page < ACTIONS_LAST_PAGE;
+    } else {
+      const res = await aggregator(
+        {
+          collections: q.gift ? [q.gift] : undefined,
+          models: q.model ? [q.model] : undefined,
+          backdrops: q.backdrop ? [q.backdrop] : undefined,
+          symbols: q.symbol ? [q.symbol] : undefined,
+          item_num_from: q.num ? a : undefined,
+          item_num_to: q.num && Number.isFinite(b) ? b : undefined,
+          min_price: minTon ?? undefined,
+          max_price: maxTon ?? undefined,
+          market: wanted,
+          sort_by: aggregatorSort(q),
+        },
+        page,
+        PAGE_SIZE,
+      );
+      raw = res.items;
+      more = res.has_more || raw.length >= PAGE_SIZE;
+      if (scans === 0) {
+        total = res.total;
+        const m = res.meta;
+        partial = !!m?.partial;
+        if (m?.partial) notes.push('note.proxyPartial');
+        if (m?.item_num_range_unsupported_providers?.length) notes.push('note.proxyNumRange');
+        if (q.sort !== 'price' && m?.sort_unordered_providers?.length) notes.push('note.proxyUnordered');
+      }
+    }
+    page++;
+    const items = (await Promise.all(raw.map((r) => toNftItem(r, mode === 'l' ? 'action' : 'lot')))).filter(
+      (x): x is NftItem => !!x,
+    );
+    let ok: NftItem[] = [];
+    for (const it of items) {
+      it.crafted = it.crafted || (it.model ? (crafted.get(it.gift)?.has(it.model.name) ?? false) : false);
+      const k = it.slug.toLowerCase();
+      if (seen.has(k) || !passes(it)) continue;
+      seen.add(k);
+      ok.push(it);
+    }
+    if (q.monochrome) ok = await monoFilter(ok, q.monochrome);
+    out.push(...ok);
+  }
+
+  const filtered = !!(q.crafted || q.monochrome || q.stale);
+  return {
+    items: out,
+    total: filtered ? null : total,
+    totalApprox: filtered || partial || total == null,
+    next: more ? encodeCursor({ x: mode, pp: page } satisfies ProxyCursor) : null,
+    mode: 'market',
+    notes,
+  };
 }
 
 // ---------------------------------------------------------------- recent

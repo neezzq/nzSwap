@@ -489,6 +489,7 @@ export default function App() {
           <MoreFilters
             value={draft.extra}
             rates={meta?.rates ?? null}
+            available={meta?.markets.filter((m) => m.available).map((m) => m.id)}
             onApply={(extra) => {
               const next = { ...draft, extra };
               setDraft(next);

@@ -16,6 +16,7 @@ import { getRates, toTon } from './sources/rates.ts';
 import { backdropMatch } from './colors.ts';
 import { modelHists, prioritize } from './jobs.ts';
 import {
+  ALL_MARKETS,
   AVAILABLE_MARKETS,
   PAGE_SIZE,
   type Currency,
@@ -60,7 +61,7 @@ export function parseQuery(p: URLSearchParams): SearchQuery {
     order: p.get('order') === 'desc' ? 'desc' : p.get('order') === 'asc' ? 'asc' : sort === 'date' ? 'desc' : 'asc',
     cursor: p.get('cursor') || undefined,
     forSale: p.get('forSale') === '1',
-    markets: list<Market>(p.get('markets'), ['telegram', 'portals', 'tonnel', 'getgems', 'mrkt', 'fragment']),
+    markets: list<Market>(p.get('markets'), ALL_MARKETS),
     priceMin: num(p.get('priceMin')),
     priceMax: num(p.get('priceMax')),
     priceCurrency: (currencies as readonly string[]).includes(p.get('priceCurrency') ?? '')
